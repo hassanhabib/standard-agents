@@ -27,8 +27,32 @@ function failureCodeFor(stoppedBecause: string, identicalCallLimit: number): Age
     return "going_in_circles";
   }
 
+  if (stoppedBecause.startsWith(NO_PROGRESS_MESSAGE)) {
+    return "no_progress";
+  }
+
   return "budget_exhausted";
 }
+
+// What a run says when it stops after changing things: what it changed, from the record, so
+// "nothing was delivered" is never said of a run that wrote three files (v1.20).
+function withWhatWasDone(message: string, changes: readonly string[]): string {
+  if (changes.length === 0) {
+    return message;
+  }
+
+  return `${message} What was done: ${[...new Set(changes)].join("; ")}.`;
+}
+
+const NO_PROGRESS_MESSAGE = "I stopped: after my last change I kept checking instead of finishing, so the run ended there.";
+
+const REPEAT_LOOK_NOTE = (scope: string, looks: number): string =>
+  `[You have looked at ${scope} ${String(looks)} times and nothing has changed. What it contains is in the results ` +
+  `above; use them. Make the change the task needs, or answer.]`;
+
+const NO_PROGRESS_NOTE = (looks: number): string =>
+  `[You have looked ${String(looks)} times since your last change without changing anything. ` +
+  `If the task is done, answer now and say what you did. Otherwise make the next change.]`;
 import { isCitingKnowledge, withCitations } from "./RunManagementService.Citations.js";
 import { createTryCatch, type TryCatch } from "./RunManagementService.Exceptions.js";
 import { createLiveNarrator, voiceNarration, voiceObservedNarration } from "./RunManagementService.Narration.js";
@@ -38,6 +62,7 @@ import { validatePrompt } from "./RunManagementService.Validations.js";
 
 const RETRIES_EXHAUSTED_MESSAGE = "I can't help with that at the moment.";
 const TURNS_EXHAUSTED_MESSAGE = "I ran out of turns before an answer was ready; nothing was delivered.";
+const TURNS_EXHAUSTED_AFTER_CHANGES_MESSAGE = "I ran out of turns before an answer was ready.";
 
 export type EventSink = (event: AgentStreamEvent) => Promise<void>;
 
@@ -256,6 +281,33 @@ export class RunManagementService {
             break;
           }
 
+          // Looks with different arguments after the last change are never a repeat, so the bound
+          // above cannot see a run re-checking finished work. At the limit the run is told, once,
+          // to answer or change something; at twice the limit it ends, saying what it did (v1.20).
+          const looksSinceLastChange = AgentRun.current()?.looksSinceLastChange ?? 0;
+          const mostLookedAt = AgentRun.current()?.mostLookedAt ?? null;
+
+          if (
+            context.status === "Working" &&
+            (looksSinceLastChange >= this.options.idleLookLimit * 2 ||
+              (mostLookedAt !== null && mostLookedAt.looks >= this.options.repeatLookLimit * 2))
+          ) {
+            stoppedBecause = withWhatWasDone(NO_PROGRESS_MESSAGE, AgentRun.current()?.changesMade ?? []);
+            break;
+          }
+
+          // The same place looked at again and again with nothing changed: told once what it is
+          // doing, with the place named, because what it needs is already in the results above.
+          if (context.status === "Working" && mostLookedAt !== null && mostLookedAt.looks === this.options.repeatLookLimit) {
+            await this.loggingBroker.logOutcome(`turn ${turn}: ${mostLookedAt.scope} looked at ${String(mostLookedAt.looks)} times with nothing changed; nudged`);
+            context = { ...context, observations: [...context.observations, REPEAT_LOOK_NOTE(mostLookedAt.scope, mostLookedAt.looks)] };
+          }
+
+          if (context.status === "Working" && looksSinceLastChange === this.options.idleLookLimit) {
+            await this.loggingBroker.logOutcome(`turn ${turn}: ${String(looksSinceLastChange)} looks since the last change; nudged`);
+            context = { ...context, observations: [...context.observations, NO_PROGRESS_NOTE(looksSinceLastChange)] };
+          }
+
           // A held act is announced before its message: the Status event says what happened for
           // a consumer that switches on kinds, and the Response carries the same words the
           // batched caller receives.
@@ -302,15 +354,20 @@ export class RunManagementService {
       // output is not one. Told the same way as a budget stop, and no session write, so the next
       // prompt resumes the interrupted run. Status stays Working: the run stopped mid-work.
       if (context.status === "Working") {
-        await this.loggingBroker.logOutcome(`stopped: ${TURNS_EXHAUSTED_MESSAGE}`);
-        await emit({ type: "Status", content: TURNS_EXHAUSTED_MESSAGE });
+        // Said honestly: a run that changed nothing delivered nothing, and a run that changed
+        // things says what it changed, so the person is not told nothing happened (v1.20).
+        const changes = AgentRun.current()?.changesMade ?? [];
+        const ranOut = changes.length === 0 ? TURNS_EXHAUSTED_MESSAGE : withWhatWasDone(TURNS_EXHAUSTED_AFTER_CHANGES_MESSAGE, changes);
+
+        await this.loggingBroker.logOutcome(`stopped: ${ranOut}`);
+        await emit({ type: "Status", content: ranOut });
         await this.loggingBroker.logOutcome("done: Working");
 
         return {
-          result: TURNS_EXHAUSTED_MESSAGE,
+          result: ranOut,
           status: "Working",
           pendingEffect: null,
-          failure: { category: "Service", code: "turns_exhausted", message: TURNS_EXHAUSTED_MESSAGE },
+          failure: { category: "Service", code: "turns_exhausted", message: ranOut },
         };
       }
 

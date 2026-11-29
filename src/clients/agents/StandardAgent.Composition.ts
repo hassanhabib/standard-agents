@@ -158,6 +158,8 @@ export function compose(configuration: AgentConfiguration): RunManagementService
       maxTurns: configuration.maxTurns,
       maxHistoryTurns: configuration.maxHistoryTurns,
       identicalCallLimit: configuration.identicalCallLimit,
+      idleLookLimit: configuration.idleLookLimit,
+      repeatLookLimit: configuration.repeatLookLimit,
       budget: configuration.budget,
       screenToolOutput: configuration.screenToolOutput,
       contractSchema: configuration.contractSchema,

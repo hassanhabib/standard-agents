@@ -22,7 +22,7 @@ import type { PermissionMode } from "../../orchestrations/effects/PermissionMode
 import type { RiskLevel } from "../../orchestrations/effects/RiskLevel.js";
 import { DEFAULT_ELISION_WINDOW } from "../../foundations/brains/NativeAsk.js";
 import type { KnowledgeFolder } from "../../foundations/knowledges/KnowledgeFolder.js";
-import { DEFAULT_IDENTICAL_CALL_LIMIT, DEFAULT_KNOWLEDGE_CITATION_PREFIX, DEFAULT_MAX_HISTORY_TURNS, DEFAULT_MAX_TURNS } from "../../managements/runs/RunOptions.js";
+import { DEFAULT_IDENTICAL_CALL_LIMIT, DEFAULT_IDLE_LOOK_LIMIT, DEFAULT_KNOWLEDGE_CITATION_PREFIX, DEFAULT_REPEAT_LOOK_LIMIT, DEFAULT_MAX_HISTORY_TURNS, DEFAULT_MAX_TURNS } from "../../managements/runs/RunOptions.js";
 
 // What the builder verbs recorded, before anything is composed (SPEC.md 4.8). A null broker
 // means the host expressed no opinion and the composition supplies the not-configured one; an
@@ -65,6 +65,12 @@ export interface AgentConfiguration {
 
   // How many times a run may ask for the same act before the loop ends it.
   identicalCallLimit: number;
+
+  // How many looks a run may take after its last change before it is nudged (v1.20).
+  idleLookLimit: number;
+
+  // How many looks at one place with nothing changed before the run is nudged (v1.20).
+  repeatLookLimit: number;
 
   // Citation (SPEC.md 4.2, v1.18): null when the deployment expressed no opinion, and what each
   // citation line starts with.
@@ -114,6 +120,8 @@ export function createAgentConfiguration(): AgentConfiguration {
     screenToolOutput: false,
     maxTurns: DEFAULT_MAX_TURNS,
     identicalCallLimit: DEFAULT_IDENTICAL_CALL_LIMIT,
+    idleLookLimit: DEFAULT_IDLE_LOOK_LIMIT,
+    repeatLookLimit: DEFAULT_REPEAT_LOOK_LIMIT,
     citeKnowledge: null,
     citationPrefix: DEFAULT_KNOWLEDGE_CITATION_PREFIX,
     elisionWindow: DEFAULT_ELISION_WINDOW,

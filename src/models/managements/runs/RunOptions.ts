@@ -16,6 +16,16 @@ export interface RunOptions {
   // sixty-four is sixty turns of the same question. Above the default turn cap, so a deployment
   // on the default never meets this and the cap stays the loop's first breaker.
   readonly identicalCallLimit: number;
+
+  // How many looks (Safe acts) a run may take after its last change before the loop tells it to
+  // answer or change something, and twice that before it ends the run. Varied looks are never a
+  // repeat, so the circles bound cannot see a run re-checking finished work (v1.20).
+  readonly idleLookLimit: number;
+
+  // How many times a run may look at the same place (one scope) while nothing changes before it
+  // is told what it has, and twice that before the run ends. Applies before the first change as
+  // well: forty reads of two files at different offsets is no progress at any point (v1.20).
+  readonly repeatLookLimit: number;
   readonly budget: AgentBudget | null;
   readonly screenToolOutput: boolean;
   readonly contractSchema: string | null;
@@ -36,6 +46,8 @@ export interface RunOptions {
 export const DEFAULT_MAX_TURNS = 7;
 export const DEFAULT_MAX_HISTORY_TURNS = 20;
 export const DEFAULT_IDENTICAL_CALL_LIMIT = 8;
+export const DEFAULT_IDLE_LOOK_LIMIT = 8;
+export const DEFAULT_REPEAT_LOOK_LIMIT = 4;
 export const DEFAULT_KNOWLEDGE_CITATION_PREFIX = "Source: ";
 
 export function createRunOptions(overrides: Partial<RunOptions> = {}): RunOptions {
@@ -43,6 +55,8 @@ export function createRunOptions(overrides: Partial<RunOptions> = {}): RunOption
     maxTurns: DEFAULT_MAX_TURNS,
     maxHistoryTurns: DEFAULT_MAX_HISTORY_TURNS,
     identicalCallLimit: DEFAULT_IDENTICAL_CALL_LIMIT,
+    idleLookLimit: DEFAULT_IDLE_LOOK_LIMIT,
+    repeatLookLimit: DEFAULT_REPEAT_LOOK_LIMIT,
     budget: null,
     screenToolOutput: false,
     contractSchema: null,
