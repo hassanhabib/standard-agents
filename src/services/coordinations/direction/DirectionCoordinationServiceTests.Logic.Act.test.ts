@@ -806,4 +806,53 @@ describe("DirectionCoordinationService act logic", () => {
     expect(actualContext.toolExchanges[0]).not.toHaveProperty("assistantContent");
   });
 
+  it("ShouldRunAgainOnActWhenASensitiveActFollowsAWriteAnywhereAsync", async () => {
+    // given
+    // A command ran, a file was written, and the same command is asked for again. Watched live: a
+    // model edited a source file and asked to build again, and the run-once perimeter handed it
+    // the build output from before the edit, so it kept asking. A command is Sensitive, not
+    // Irreversible: running it twice costs time, not a second transfer, and after a write anywhere
+    // its answer is stale.
+    const { perimeterOrchestrationServiceMock, executionOrchestrationServiceMock, directionCoordinationService } =
+      createDirectionCoordinationServiceTests({
+        toolRisk: new Map([
+          ["run_command", "Sensitive"],
+          ["write_file", "Irreversible"],
+        ]),
+        toolScope: new Map([
+          ["run_command", (input: string): string => input],
+          ["write_file", (input: string): string => input],
+        ]),
+      });
+
+    const context: AgentContext = {
+      ...toolContext("run_command", "dotnet build"),
+      toolExchanges: [
+        { callId: "c1", toolName: "run_command", argumentsJson: "dotnet build", result: "1 error" },
+        { callId: "c2", toolName: "write_file", argumentsJson: "Program.cs", result: "edited" },
+      ],
+    };
+
+    perimeterOrchestrationServiceMock.authorize.mockResolvedValue(allow());
+    perimeterOrchestrationServiceMock.claim.mockResolvedValue(proceed());
+    perimeterOrchestrationServiceMock.recordOutcome.mockResolvedValue(undefined);
+    executionOrchestrationServiceMock.run.mockResolvedValue("0 errors");
+
+    // when
+    const [actualContext, runId] = await AgentRun.begin(null, undefined, async () => {
+      const acted = await directionCoordinationService.act(context);
+
+      return [acted, AgentRun.current()?.id ?? ""];
+    });
+
+    // then
+    // The write changed what the command would see, so this is a new act in the ledger: it runs.
+    const beforeTheWrite = createAgentEffect(runId, "run_command", "dotnet build", "Sensitive", false, null, "dotnet build");
+    const claimedWith = perimeterOrchestrationServiceMock.claim.mock.calls[0]?.[0] as AgentEffect;
+
+    expect(claimedWith.idempotencyKey).not.toBe(beforeTheWrite.idempotencyKey);
+    expect(actualContext.result).toBe("0 errors");
+    verifyNoOtherCalls(executionOrchestrationServiceMock, { run: 1 });
+  });
+
 });
