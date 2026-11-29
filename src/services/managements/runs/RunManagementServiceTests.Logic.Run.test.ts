@@ -642,4 +642,125 @@ describe("RunManagementService run logic", () => {
     verifyNoOtherCalls(directionCoordinationServiceMock, { act: 9 });
   });
 
+  it("ShouldSayWhatWasDoneWhenTurnsRunOutAfterChangesAsync", async () => {
+    // given
+    // Watched live: a run wrote a page and edited two files, then spent its last fifteen turns
+    // checking work that was already done, and the person was told "nothing was delivered" while
+    // the files sat changed on disk. What the run did is a fact the loop holds; saying it is honest.
+    const { dataCoordinationServiceMock, decisionCoordinationServiceMock, directionCoordinationServiceMock, runManagementService } =
+      createRunManagementServiceTests({ maxTurns: 3 });
+
+    const { emit } = collectEvents();
+    dataCoordinationServiceMock.retrieveRemoteTools.mockResolvedValue([]);
+    dataCoordinationServiceMock.recall.mockImplementation(async (context) => recalled(context));
+    decisionCoordinationServiceMock.think.mockImplementation(async (context) => thoughtTool(context, "write_file", "about.html"));
+
+    directionCoordinationServiceMock.act.mockImplementation(async (context) => {
+      AgentRun.current()?.recordPerformed({
+        toolName: "write_file",
+        arguments: "about.html",
+        outcome: "wrote",
+        idempotencyKey: createRandomString(),
+        scope: "about.html",
+        riskLevel: "Sensitive",
+      });
+
+      return actedTool(context, "wrote");
+    });
+
+    // when
+    const actualOutcome = await runManagementService.runWithEvents(createPromptRequest(createRandomString()), emit);
+
+    // then
+    expect(actualOutcome.failure?.code).toBe("turns_exhausted");
+    expect(actualOutcome.result).toContain("I ran out of turns before an answer was ready");
+    expect(actualOutcome.result).toContain("write_file about.html");
+    expect(actualOutcome.result).not.toContain("nothing was delivered");
+  });
+
+  it("ShouldNudgeWhenTheRunKeepsLookingAfterItsLastChangeAsync", async () => {
+    // given
+    // A change, then looks with different arguments each time: no identical ask, no replay, so the
+    // circles bound never sees it. Watched live: fifteen reads and searches after the last edit,
+    // each a little different, while the model said the work already existed.
+    const { dataCoordinationServiceMock, decisionCoordinationServiceMock, directionCoordinationServiceMock, runManagementService } =
+      createRunManagementServiceTests({ maxTurns: 6, idleLookLimit: 3 });
+
+    const { emit } = collectEvents();
+    dataCoordinationServiceMock.retrieveRemoteTools.mockResolvedValue([]);
+    dataCoordinationServiceMock.recall.mockImplementation(async (context) => recalled(context));
+
+    decisionCoordinationServiceMock.think.mockImplementation(async (context) =>
+      context.toolExchanges.length === 0
+        ? thoughtTool(context, "write_file", "about.html")
+        : thoughtTool(context, "read_file", `index.html#${String(context.toolExchanges.length)}`),
+    );
+
+    directionCoordinationServiceMock.act.mockImplementation(async (context) => {
+      const isWrite = context.directionType === "write_file";
+
+      AgentRun.current()?.recordPerformed({
+        toolName: context.directionType,
+        arguments: context.payload,
+        outcome: "ok",
+        idempotencyKey: createRandomString(),
+        scope: context.payload,
+        riskLevel: isWrite ? "Sensitive" : "Safe",
+      });
+
+      return actedTool(context, "ok");
+    });
+
+    // when
+    await runManagementService.runWithEvents(createPromptRequest(createRandomString()), emit);
+
+    // then
+    // The fifth turn's Brain sees the note: one change, then three looks with nothing changed.
+    const fifthTurn = decisionCoordinationServiceMock.think.mock.calls[4]?.[0] as { observations: readonly string[] };
+
+    expect(fifthTurn.observations.some((observation) => observation.includes("since your last change"))).toBe(true);
+  });
+
+  it("ShouldStopWhenTheRunKeepsLookingLongAfterItsLastChangeAsync", async () => {
+    // given
+    const { dataCoordinationServiceMock, decisionCoordinationServiceMock, directionCoordinationServiceMock, runManagementService } =
+      createRunManagementServiceTests({ maxTurns: 40, idleLookLimit: 2 });
+
+    const { emit } = collectEvents();
+    dataCoordinationServiceMock.retrieveRemoteTools.mockResolvedValue([]);
+    dataCoordinationServiceMock.recall.mockImplementation(async (context) => recalled(context));
+
+    decisionCoordinationServiceMock.think.mockImplementation(async (context) =>
+      context.toolExchanges.length === 0
+        ? thoughtTool(context, "write_file", "about.html")
+        : thoughtTool(context, "read_file", `index.html#${String(context.toolExchanges.length)}`),
+    );
+
+    directionCoordinationServiceMock.act.mockImplementation(async (context) => {
+      const isWrite = context.directionType === "write_file";
+
+      AgentRun.current()?.recordPerformed({
+        toolName: context.directionType,
+        arguments: context.payload,
+        outcome: "ok",
+        idempotencyKey: createRandomString(),
+        scope: context.payload,
+        riskLevel: isWrite ? "Sensitive" : "Safe",
+      });
+
+      return actedTool(context, "ok");
+    });
+
+    // when
+    const actualOutcome = await runManagementService.runWithEvents(createPromptRequest(createRandomString()), emit);
+
+    // then
+    // One change, two looks and the note, two more looks: twice the limit ends the run, and the
+    // person is told what was done rather than that nothing was.
+    expect(actualOutcome.status).toBe("Failed");
+    expect(actualOutcome.failure?.code).toBe("no_progress");
+    expect(actualOutcome.result).toContain("write_file about.html");
+    verifyNoOtherCalls(decisionCoordinationServiceMock, { think: 5 });
+  });
+
 });

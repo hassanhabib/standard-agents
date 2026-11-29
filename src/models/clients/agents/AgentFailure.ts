@@ -6,6 +6,7 @@ export type AgentFailureCode =
   | "budget_exhausted"
   | "turns_exhausted"
   | "going_in_circles"
+  | "no_progress"
   | "content_filter"
   | "dependency";
 
