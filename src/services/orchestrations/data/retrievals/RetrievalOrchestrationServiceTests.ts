@@ -56,7 +56,11 @@ export function createLoggingBrokerMock(): LoggingBrokerMock {
   };
 }
 
-export function createRetrievalOrchestrationServiceTests(toolCatalog = "", toolCatalogEntries: ReadonlyMap<string, string> | null = null): {
+export function createRetrievalOrchestrationServiceTests(
+  toolCatalog = "",
+  toolCatalogEntries: ReadonlyMap<string, string> | null = null,
+  selectSkillsByRelevance = false,
+): {
   skillServiceMock: SkillServiceMock;
   knowledgeServiceMock: KnowledgeServiceMock;
   externalToolServiceMock: ExternalToolServiceMock;

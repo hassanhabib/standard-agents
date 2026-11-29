@@ -136,4 +136,33 @@ describe("StandardAgent native brain logic", () => {
     },
   );
 
+  it("ShouldSendOnlySkillsThatFitTheAskWhenSelectingSkillsByRelevanceAsync", async () => {
+    // given
+    let systemPrompt = "";
+
+    const nativeBroker = new FunctionGeneratorBrokerV1(async (messages) => {
+      systemPrompt = messages.find((message) => message.role === "System")?.content ?? "";
+
+      return createGenerationResult({ content: "done" });
+    });
+
+    const agent = new StandardAgent()
+      .onBrain(createScriptedBrain(["FINAL: unused"]).generate)
+      .useNativeGenerator(nativeBroker)
+      .selectSkillsByRelevance()
+      .onSkills(async () => [
+        { name: "standing", description: "", content: "STANDING INSTRUCTIONS" },
+        { name: "csharp", description: "Build a C# console app with brokers and services.", content: "CSHARP RULES" },
+        { name: "web", description: "Design a website: pages, styles and scripts.", content: "WEB RULES" },
+      ]);
+
+    // when
+    await agent.processPrompt("Design a website about hope in this folder.");
+
+    // then
+    expect(systemPrompt).toContain("STANDING INSTRUCTIONS");
+    expect(systemPrompt).toContain("WEB RULES");
+    expect(systemPrompt).not.toContain("CSHARP RULES");
+  });
+
 });

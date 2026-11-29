@@ -132,4 +132,47 @@ describe("RetrievalOrchestrationService retrieveInstructions logic", () => {
     verifyNoOtherCalls(loggingBrokerMock);
   });
 
+  it("ShouldRetrieveInstructionsFromSkillsRelevantToTheTaskWhenSelectingByRelevanceAsync", async () => {
+    // given
+    const { skillServiceMock, knowledgeServiceMock, externalToolServiceMock, loggingBrokerMock, retrievalOrchestrationService } =
+      createRetrievalOrchestrationServiceTests("", null, true);
+
+    const route = createRandomString();
+    const task = createRandomString();
+    const expectedInstructions = createRandomString();
+    skillServiceMock.retrieveSkills.mockResolvedValue(expectedInstructions);
+
+    // when
+    const actualInstructions = await retrievalOrchestrationService.retrieveInstructions(route, task);
+
+    // then
+    expect(actualInstructions).toBe(expectedInstructions);
+    expect(skillServiceMock.retrieveSkills).toHaveBeenCalledWith(route, task);
+    verifyNoOtherCalls(skillServiceMock, { retrieveSkills: 1 });
+    verifyNoOtherCalls(knowledgeServiceMock);
+    verifyNoOtherCalls(externalToolServiceMock);
+    verifyNoOtherCalls(loggingBrokerMock);
+  });
+
+  it("ShouldRetrieveInstructionsFromEverySkillWhenNotSelectingByRelevanceAsync", async () => {
+    // given
+    const { skillServiceMock, knowledgeServiceMock, externalToolServiceMock, loggingBrokerMock, retrievalOrchestrationService } =
+      createRetrievalOrchestrationServiceTests();
+
+    const route = createRandomString();
+    const expectedInstructions = createRandomString();
+    skillServiceMock.retrieveSkills.mockResolvedValue(expectedInstructions);
+
+    // when
+    const actualInstructions = await retrievalOrchestrationService.retrieveInstructions(route, createRandomString());
+
+    // then
+    expect(actualInstructions).toBe(expectedInstructions);
+    expect(skillServiceMock.retrieveSkills).toHaveBeenCalledWith(route);
+    verifyNoOtherCalls(skillServiceMock, { retrieveSkills: 1 });
+    verifyNoOtherCalls(knowledgeServiceMock);
+    verifyNoOtherCalls(externalToolServiceMock);
+    verifyNoOtherCalls(loggingBrokerMock);
+  });
+
 });
