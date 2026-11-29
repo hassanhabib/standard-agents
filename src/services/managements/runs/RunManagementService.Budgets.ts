@@ -30,12 +30,30 @@ const WORDS: Readonly<Record<number, string>> = { 2: "two", 3: "three", 4: "four
 // And watched live before that, twice: the replay note said "use it and do something else", the
 // note-only replay said it again, and the model asked eleven more times with the note in front of
 // it. A note is not enough for every model.
+//
+// Replays in a row count too, whichever ask they answered. Watched live: a model rotated three
+// finished writes for eleven turns, and a bound on one ask never saw more than four of any of them
+// (v1.19). The streak is counted on the run for the text protocol and over the exchanges for the
+// native one; whichever saw more saw what happened.
 export function goingInCircles(
   exchanges: ReadonlyArray<{ readonly toolName: string; readonly argumentsJson: string; readonly replayed?: boolean }>,
   replaysOfLatestAsk: number,
   limit: number,
+  consecutiveReplays = 0,
 ): boolean {
-  return Math.max(exchangedReplays(exchanges), replaysOfLatestAsk) + 1 >= limit;
+  const replays = Math.max(exchangedReplays(exchanges), replaysOfLatestAsk, trailingReplays(exchanges), consecutiveReplays);
+
+  return replays + 1 >= limit;
+}
+
+function trailingReplays(exchanges: ReadonlyArray<{ readonly replayed?: boolean }>): number {
+  let count = 0;
+
+  for (let index = exchanges.length - 1; index >= 0 && exchanges[index]?.replayed === true; index--) {
+    count++;
+  }
+
+  return count;
 }
 
 function exchangedReplays(
