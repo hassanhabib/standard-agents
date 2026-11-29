@@ -79,6 +79,7 @@ export function createRetrievalOrchestrationServiceTests(
     loggingBrokerMock as unknown as LoggingBroker,
     toolCatalog,
     toolCatalogEntries,
+    selectSkillsByRelevance,
   );
 
   return { skillServiceMock, knowledgeServiceMock, externalToolServiceMock, loggingBrokerMock, retrievalOrchestrationService };

@@ -29,7 +29,7 @@ describe("DataCoordinationService recall logic", () => {
 
     // then
     expect(actualContext).toEqual(expectedContext);
-    expect(retrievalOrchestrationServiceMock.retrieveInstructions).toHaveBeenCalledWith(context.route);
+    expect(retrievalOrchestrationServiceMock.retrieveInstructions).toHaveBeenCalledWith(context.route, context.prompt);
     expect(retrievalOrchestrationServiceMock.retrieveGrounding).toHaveBeenCalledWith(context.prompt);
     expect(loggingBrokerMock.logPayload).toHaveBeenNthCalledWith(1, "Data", "Received prompt", context.prompt, false);
     expect(loggingBrokerMock.logPayload).toHaveBeenNthCalledWith(2, "Data", "System prompt sent to Decision", instructions, true);

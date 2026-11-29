@@ -24,6 +24,10 @@ export class RetrievalOrchestrationService {
   private readonly loggingBroker: LoggingBroker;
   private readonly toolCatalog: string;
   private readonly toolCatalogEntries: ReadonlyMap<string, string> | null;
+
+  // Whether a skill reaches the prompt only when it fits the task (v1.21). Off by default, so a
+  // composition that relied on every skill riding along keeps exactly that.
+  private readonly selectSkillsByRelevance: boolean;
   private readonly tryCatch: TryCatch;
 
   // The remote tools, kept after the first successful discovery so a healthy server is asked
@@ -37,6 +41,7 @@ export class RetrievalOrchestrationService {
     loggingBroker: LoggingBroker,
     toolCatalog = "",
     toolCatalogEntries: ReadonlyMap<string, string> | null = null,
+    selectSkillsByRelevance = false,
   ) {
     this.skillService = skillService;
     this.knowledgeService = knowledgeService;
@@ -44,14 +49,17 @@ export class RetrievalOrchestrationService {
     this.loggingBroker = loggingBroker;
     this.toolCatalog = toolCatalog;
     this.toolCatalogEntries = toolCatalogEntries;
+    this.selectSkillsByRelevance = selectSkillsByRelevance;
     this.tryCatch = createTryCatch(this.loggingBroker);
   }
 
   // The catalogs are expanded here rather than in a skill file, because which tools a Brain may
   // reach for is a safety boundary and the marker is the developer's opt-in (SPEC.md 6.1).
-  public retrieveInstructions(route: string): Promise<string> {
+  public retrieveInstructions(route: string, task = ""): Promise<string> {
     return this.tryCatch(async () => {
-      const skills = await this.skillService.retrieveSkills(route);
+      const skills = this.selectSkillsByRelevance
+        ? await this.skillService.retrieveSkills(route, task)
+        : await this.skillService.retrieveSkills(route);
       let instructions = skills.replaceAll(TOOLS_MARKER, await this.renderToolCatalog(skills));
 
       if (instructions.includes(SKILLS_MARKER)) {

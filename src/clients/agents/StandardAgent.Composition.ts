@@ -77,6 +77,7 @@ export function compose(configuration: AgentConfiguration): RunManagementService
       logging,
       renderToolCatalog(tools),
       renderToolCatalogEntries(tools),
+      configuration.selectSkillsByRelevance,
     ),
     new RecollectionOrchestrationService(
       new MemoryService(configuration.memoryBroker ?? new NotConfiguredMemoryBroker(), logging),

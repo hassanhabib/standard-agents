@@ -1,6 +1,7 @@
 import type { LoggingBroker } from "../../../brokers/loggings/LoggingBroker.js";
 import type { SkillBroker } from "../../../brokers/skills/SkillBroker.js";
 import type { Skill } from "../../../models/foundations/skills/Skill.js";
+import { terms } from "../knowledges/KnowledgeService.Ranking.js";
 import { createTryCatch, type TryCatch } from "./SkillService.Exceptions.js";
 
 const SKILL_SEPARATOR = "\n\n";
@@ -18,10 +19,13 @@ export class SkillService {
     this.tryCatch = createTryCatch(this.loggingBroker);
   }
 
-  public retrieveSkills(route = ""): Promise<string> {
+  // With a task, only the skills that fit it: a described skill is chosen by what it says it is
+  // about, and an undescribed one is the agent's standing instructions and always rides (v1.21).
+  public retrieveSkills(route = "", task: string | null = null): Promise<string> {
     return this.tryCatch(async () => {
       const skills = await this.skillBroker.selectSkills();
-      const selectedSkills = routedSkills(orderedByName(skills), route);
+      const routed = routedSkills(orderedByName(skills), route);
+      const selectedSkills = task === null ? routed : relevantSkills(routed, task);
 
       return selectedSkills.map((skill) => skill.content).join(SKILL_SEPARATOR);
     });
@@ -42,6 +46,22 @@ export class SkillService {
 
 function orderedByName(skills: readonly Skill[]): readonly Skill[] {
   return [...skills].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+}
+
+// A described skill fits a task when what it says it is about shares a term with the task, by
+// the same lexical terms knowledge is ranked by. Watched live: a C# skill rode along on a request
+// for a website, and under pressure the model answered with a C# plan. A task that fits no
+// described skill gets none of them, which is the point; the standing instructions remain.
+function relevantSkills(skills: readonly Skill[], task: string): readonly Skill[] {
+  const taskTerms = new Set(terms(task));
+
+  return skills.filter((skill) => {
+    if (skill.description.trim().length === 0) {
+      return true;
+    }
+
+    return terms(`${skill.name} ${skill.description}`).some((term) => taskTerms.has(term));
+  });
 }
 
 // A route narrows the skills to the ones whose name carries it; a route nothing matches leaves

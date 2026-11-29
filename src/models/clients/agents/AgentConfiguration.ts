@@ -72,6 +72,9 @@ export interface AgentConfiguration {
   // How many looks at one place with nothing changed before the run is nudged (v1.20).
   repeatLookLimit: number;
 
+  // Whether a described skill reaches the prompt only when it fits the ask (v1.21).
+  selectSkillsByRelevance: boolean;
+
   // Citation (SPEC.md 4.2, v1.18): null when the deployment expressed no opinion, and what each
   // citation line starts with.
   citeKnowledge: boolean | null;
@@ -122,6 +125,7 @@ export function createAgentConfiguration(): AgentConfiguration {
     identicalCallLimit: DEFAULT_IDENTICAL_CALL_LIMIT,
     idleLookLimit: DEFAULT_IDLE_LOOK_LIMIT,
     repeatLookLimit: DEFAULT_REPEAT_LOOK_LIMIT,
+    selectSkillsByRelevance: false,
     citeKnowledge: null,
     citationPrefix: DEFAULT_KNOWLEDGE_CITATION_PREFIX,
     elisionWindow: DEFAULT_ELISION_WINDOW,
