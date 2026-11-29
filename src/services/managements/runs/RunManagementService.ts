@@ -46,6 +46,10 @@ function withWhatWasDone(message: string, changes: readonly string[]): string {
 
 const NO_PROGRESS_MESSAGE = "I stopped: after my last change I kept checking instead of finishing, so the run ended there.";
 
+const REPEAT_LOOK_NOTE = (scope: string, looks: number): string =>
+  `[You have looked at ${scope} ${String(looks)} times and nothing has changed. What it contains is in the results ` +
+  `above; use them. Make the change the task needs, or answer.]`;
+
 const NO_PROGRESS_NOTE = (looks: number): string =>
   `[You have looked ${String(looks)} times since your last change without changing anything. ` +
   `If the task is done, answer now and say what you did. Otherwise make the next change.]`;
@@ -281,10 +285,22 @@ export class RunManagementService {
           // above cannot see a run re-checking finished work. At the limit the run is told, once,
           // to answer or change something; at twice the limit it ends, saying what it did (v1.20).
           const looksSinceLastChange = AgentRun.current()?.looksSinceLastChange ?? 0;
+          const mostLookedAt = AgentRun.current()?.mostLookedAt ?? null;
 
-          if (context.status === "Working" && looksSinceLastChange >= this.options.idleLookLimit * 2) {
+          if (
+            context.status === "Working" &&
+            (looksSinceLastChange >= this.options.idleLookLimit * 2 ||
+              (mostLookedAt !== null && mostLookedAt.looks >= this.options.repeatLookLimit * 2))
+          ) {
             stoppedBecause = withWhatWasDone(NO_PROGRESS_MESSAGE, AgentRun.current()?.changesMade ?? []);
             break;
+          }
+
+          // The same place looked at again and again with nothing changed: told once what it is
+          // doing, with the place named, because what it needs is already in the results above.
+          if (context.status === "Working" && mostLookedAt !== null && mostLookedAt.looks === this.options.repeatLookLimit) {
+            await this.loggingBroker.logOutcome(`turn ${turn}: ${mostLookedAt.scope} looked at ${String(mostLookedAt.looks)} times with nothing changed; nudged`);
+            context = { ...context, observations: [...context.observations, REPEAT_LOOK_NOTE(mostLookedAt.scope, mostLookedAt.looks)] };
           }
 
           if (context.status === "Working" && looksSinceLastChange === this.options.idleLookLimit) {

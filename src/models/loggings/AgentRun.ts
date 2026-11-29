@@ -29,6 +29,7 @@ export class AgentRun {
   private replayStreak = 0;
   private looks = 0;
   private changed = false;
+  private readonly looksByScope = new Map<string, number>();
   private sequence = 0;
   private processIndex = 0;
 
@@ -100,9 +101,35 @@ export class AgentRun {
     if (isChange(effect)) {
       this.looks = 0;
       this.changed = true;
-    } else if (this.changed) {
-      this.looks++;
+      this.looksByScope.clear();
+    } else {
+      if (this.changed) {
+        this.looks++;
+      }
+
+      // Looks at the same place are counted from the start, because forty reads of two files with
+      // nothing changed is no progress before a first change as much as after one. A change
+      // anywhere starts the counts again: what was looked at may look different now.
+      const scope = effect.scope ?? "";
+
+      if (scope.length > 0) {
+        this.looksByScope.set(scope, (this.looksByScope.get(scope) ?? 0) + 1);
+      }
     }
+  }
+
+  // The place this run has looked at most often since its last change, and how often (v1.20).
+  // What the repeated-look bound reads between turns; null before any scoped look.
+  public get mostLookedAt(): { readonly scope: string; readonly looks: number } | null {
+    let most: { scope: string; looks: number } | null = null;
+
+    for (const [scope, looks] of this.looksByScope) {
+      if (most === null || looks > most.looks) {
+        most = { scope, looks };
+      }
+    }
+
+    return most;
   }
 
   // How many looks (Safe acts) this run has taken since its last change, or zero before its first
