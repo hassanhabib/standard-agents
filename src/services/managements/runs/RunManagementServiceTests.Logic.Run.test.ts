@@ -763,4 +763,46 @@ describe("RunManagementService run logic", () => {
     verifyNoOtherCalls(decisionCoordinationServiceMock, { think: 5 });
   });
 
+  it("ShouldStopWhenTheRunKeepsLookingAtTheSamePlaceWithNothingChangedAsync", async () => {
+    // given
+    // Watched live: forty turns, every one a read of the same two files at a different offset,
+    // no change at all. Nothing repeated exactly, so no replay bound saw it, and with no change
+    // there was no "last change" to count from. The same place looked at again and again while
+    // nothing changes is the same lack of progress, before the first change as much as after.
+    const { dataCoordinationServiceMock, decisionCoordinationServiceMock, directionCoordinationServiceMock, runManagementService } =
+      createRunManagementServiceTests({ maxTurns: 40, repeatLookLimit: 2 });
+
+    const { emit } = collectEvents();
+    dataCoordinationServiceMock.retrieveRemoteTools.mockResolvedValue([]);
+    dataCoordinationServiceMock.recall.mockImplementation(async (context) => recalled(context));
+
+    decisionCoordinationServiceMock.think.mockImplementation(async (context) =>
+      thoughtTool(context, "read_file", `about.html#${String(context.toolExchanges.length)}`),
+    );
+
+    directionCoordinationServiceMock.act.mockImplementation(async (context) => {
+      AgentRun.current()?.recordPerformed({
+        toolName: "read_file",
+        arguments: context.payload,
+        outcome: "ok",
+        idempotencyKey: createRandomString(),
+        scope: "about.html",
+        riskLevel: "Safe",
+      });
+
+      return actedTool(context, "ok");
+    });
+
+    // when
+    const actualOutcome = await runManagementService.runWithEvents(createPromptRequest(createRandomString()), emit);
+
+    // then
+    // Two looks and the note naming the place, two more looks: twice the limit ends the run.
+    const thirdTurn = decisionCoordinationServiceMock.think.mock.calls[2]?.[0] as { observations: readonly string[] };
+
+    expect(thirdTurn.observations.some((observation) => observation.includes("about.html"))).toBe(true);
+    expect(actualOutcome.failure?.code).toBe("no_progress");
+    verifyNoOtherCalls(decisionCoordinationServiceMock, { think: 4 });
+  });
+
 });
