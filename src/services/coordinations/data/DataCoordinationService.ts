@@ -36,7 +36,7 @@ export class DataCoordinationService {
       // Announced before anything is fetched, so the trace reads in the order things happened.
       await this.loggingBroker.logPayload("Data", "Received prompt", context.prompt, false);
 
-      const instructions = await this.retrievalOrchestrationService.retrieveInstructions(context.route);
+      const instructions = await this.retrievalOrchestrationService.retrieveInstructions(context.route, taskOf(context));
       const systemPrompt = withCallerVocabulary(instructions, context);
       const memories = await this.recollectionOrchestrationService.recallMemories();
       const knowledge = await this.retrievalOrchestrationService.retrieveGrounding(context.prompt);
@@ -102,4 +102,11 @@ function withCallerVocabulary(systemPrompt: string, context: AgentContext): stri
     `${systemPrompt}\n\nThe caller also accepts these tool calls. Invoke them exactly like tools; ` +
     `the caller executes them, not you:\n${lines.join("\n")}`
   );
+}
+
+// What the skills are chosen for: the conversation's earlier asks and this one, oldest first. A
+// follow-up such as "add a quote at the end" names nothing a skill is about; the conversation it
+// belongs to does.
+function taskOf(context: AgentContext): string {
+  return [...context.history.map((turn) => turn.prompt), context.prompt].filter((prompt) => prompt.trim().length > 0).join("\n");
 }

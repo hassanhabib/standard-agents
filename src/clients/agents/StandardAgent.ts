@@ -412,6 +412,15 @@ export class StandardAgent {
     });
   }
 
+  // Send a described skill only when it fits the ask, judged by the ask and the conversation's
+  // earlier asks against what the skill's description says it is about. Undescribed skills are
+  // standing instructions and always ride. A coding skill then stays out of a request for a poem.
+  public selectSkillsByRelevance(): this {
+    return this.set((configuration) => {
+      configuration.selectSkillsByRelevance = true;
+    });
+  }
+
   // How many of the most recent calls a native turn sends whole. Three is the framework's default
   // and a chat's worth; a composition whose tools hand back files in pages says how many pages it
   // needs in view at once. A provider that refuses the conversation as too large still climbs down

@@ -69,4 +69,25 @@ describe("SkillService retrieveSkills logic", () => {
     verifyNoOtherCalls(loggingBrokerMock);
   });
 
+  it("ShouldRetrieveOnlySkillsRelevantToTheTaskAsync", async () => {
+    // given
+    // A described skill is in the catalog, so it is chosen; an undescribed one is the agent's own
+    // standing instructions and always rides. Watched live: a C# skill rode along on a request for
+    // a website, and the model fell back on it under pressure and answered with a C# plan.
+    const { skillBrokerMock, loggingBrokerMock, skillService } = createSkillServiceTests();
+    const standingSkill = createRandomSkill("a-standing.md");
+    const codeSkill = { ...createRandomSkill("b-code.md"), description: "Build a C# console app with brokers and services." };
+    const webSkill = { ...createRandomSkill("c-web.md"), description: "Design a website: pages, styles and scripts." };
+    const expectedSkills = [standingSkill.content, webSkill.content].join("\n\n");
+    skillBrokerMock.selectSkills.mockResolvedValue([codeSkill, webSkill, standingSkill]);
+
+    // when
+    const actualSkills = await skillService.retrieveSkills("", "Design a website about hope in this folder.");
+
+    // then
+    expect(actualSkills).toBe(expectedSkills);
+    verifyNoOtherCalls(skillBrokerMock, { selectSkills: 1 });
+    verifyNoOtherCalls(loggingBrokerMock);
+  });
+
 });

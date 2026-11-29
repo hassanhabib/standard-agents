@@ -29,7 +29,7 @@ describe("DataCoordinationService recall logic", () => {
 
     // then
     expect(actualContext).toEqual(expectedContext);
-    expect(retrievalOrchestrationServiceMock.retrieveInstructions).toHaveBeenCalledWith(context.route);
+    expect(retrievalOrchestrationServiceMock.retrieveInstructions).toHaveBeenCalledWith(context.route, context.prompt);
     expect(retrievalOrchestrationServiceMock.retrieveGrounding).toHaveBeenCalledWith(context.prompt);
     expect(loggingBrokerMock.logPayload).toHaveBeenNthCalledWith(1, "Data", "Received prompt", context.prompt, false);
     expect(loggingBrokerMock.logPayload).toHaveBeenNthCalledWith(2, "Data", "System prompt sent to Decision", instructions, true);
@@ -90,6 +90,27 @@ describe("DataCoordinationService recall logic", () => {
     // then
     expect(actualContext.systemPrompt).toBe(expectedSystemPrompt);
     expect(loggingBrokerMock.logPayload).toHaveBeenNthCalledWith(2, "Data", "System prompt sent to Decision", expectedSystemPrompt, true);
+  });
+
+  it("ShouldRecallInstructionsForTheTaskAndTheConversationSoFarAsync", async () => {
+    // given
+    // A follow-up ("add a quote at the end") names nothing a skill is about; the conversation it
+    // belongs to does, so the earlier asks choose the skills too.
+    const { retrievalOrchestrationServiceMock, recollectionOrchestrationServiceMock, dataCoordinationService } =
+      createDataCoordinationServiceTests();
+
+    const earlierPrompt = createRandomString();
+    const context = { ...createRandomContext(), history: [{ prompt: earlierPrompt, answer: createRandomString(), exchanges: [] }] };
+    const expectedTask = `${earlierPrompt}\n${context.prompt}`;
+    retrievalOrchestrationServiceMock.retrieveInstructions.mockResolvedValue(createRandomString());
+    recollectionOrchestrationServiceMock.recallMemories.mockResolvedValue([]);
+    retrievalOrchestrationServiceMock.retrieveGrounding.mockResolvedValue([]);
+
+    // when
+    await dataCoordinationService.recall(context);
+
+    // then
+    expect(retrievalOrchestrationServiceMock.retrieveInstructions).toHaveBeenCalledWith(context.route, expectedTask);
   });
 
 });
