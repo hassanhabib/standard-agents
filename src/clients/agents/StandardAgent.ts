@@ -395,6 +395,15 @@ export class StandardAgent {
     });
   }
 
+  // How many looks a run may take after its last change before it is told to answer or change
+  // something, and twice that before it ends saying what it did. A run re-checking finished work
+  // with varied arguments is never a repeat; this is where a deployment says how much is enough.
+  public idleLookLimit(looks: number): this {
+    return this.set((configuration) => {
+      configuration.idleLookLimit = looks;
+    });
+  }
+
   // How many of the most recent calls a native turn sends whole. Three is the framework's default
   // and a chat's worth; a composition whose tools hand back files in pages says how many pages it
   // needs in view at once. A provider that refuses the conversation as too large still climbs down

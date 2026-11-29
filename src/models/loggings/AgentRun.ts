@@ -27,6 +27,8 @@ export class AgentRun {
   private readonly replays = new Map<string, number>();
   private latestAskReplays = 0;
   private replayStreak = 0;
+  private looks = 0;
+  private changed = false;
   private sequence = 0;
   private processIndex = 0;
 
@@ -92,6 +94,27 @@ export class AgentRun {
     // An act that ran is not a repeat, whatever came before it.
     this.latestAskReplays = 0;
     this.replayStreak = 0;
+
+    // Looks are counted only once something has changed: reading before the first change is how
+    // a run learns what to do, reading long after the last one is a run re-checking itself.
+    if (isChange(effect)) {
+      this.looks = 0;
+      this.changed = true;
+    } else if (this.changed) {
+      this.looks++;
+    }
+  }
+
+  // How many looks (Safe acts) this run has taken since its last change, or zero before its first
+  // change (v1.20). What the no-progress bound reads between turns.
+  public get looksSinceLastChange(): number {
+    return this.looks;
+  }
+
+  // What this run changed, in order, as "tool scope" lines: what a stopped run can honestly say
+  // it did, read from the record rather than from anything the model wrote (v1.20).
+  public get changesMade(): readonly string[] {
+    return this.performed.filter(isChange).map((effect) => `${effect.toolName} ${effect.scope ?? effect.arguments}`.trim());
   }
 
   // How many times the ledger has answered the most recent ask that reached it, or zero when that
@@ -154,6 +177,11 @@ export class AgentRun {
   public resetProcessIndex(): void {
     this.processIndex = 0;
   }
+}
+
+// A change is an act whose risk was said and was not Safe: a write, a command, a send.
+function isChange(effect: PerformedEffect): boolean {
+  return effect.riskLevel !== undefined && effect.riskLevel !== "Safe";
 }
 
 function grantKey(toolName: string, scope: string): string {
