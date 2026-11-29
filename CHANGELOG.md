@@ -4,6 +4,20 @@ All notable changes to `@hassanhabib/standard-agents` are documented here. The f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow
 the four-part scheme The Standard uses: model, service, fix, build.
 
+## [0.21.0]
+
+One Data-nature behaviour, watched failing live while a client drove an agent through a website task.
+
+### Added
+
+- **Skills load only when they fit the ask (opt-in).** With the builder verb
+  `selectSkillsByRelevance()`, a described skill reaches the system prompt only when its name or
+  description shares a term with the conversation's asks so far (earlier prompts and this one), by
+  the same lexical terms knowledge is ranked by. Undescribed skills are standing instructions and
+  always ride. Off by default, so every existing composition keeps every skill. Watched live: a C#
+  skill rode along on a request for a website, and after a rejected draft the model answered with a
+  C# broker plan.
+
 ## [0.20.0]
 
 Tracks SPEC v1.20: three run-loop behaviours, all watched failing live while a client drove a
