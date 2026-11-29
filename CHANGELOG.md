@@ -4,6 +4,26 @@ All notable changes to `@hassanhabib/standard-agents` are documented here. The f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow
 the four-part scheme The Standard uses: model, service, fix, build.
 
+## [0.19.0]
+
+Tracks SPEC v1.19: two run-loop guards, both watched failing live while a client drove a
+GLM-backed agent through a coding task.
+
+### Changed
+
+- **A Sensitive act runs again after a write by another tool.** The run-once ledger keyed every
+  act that was not Safe exactly, so a build asked for again after a source file was written was
+  answered with the build output from before the edit, with the note saying it already had that,
+  and the model kept asking. A Sensitive act, a build, a test run, a query, is now claimed under
+  the after-writes key that Safe reads already had, counting the writes other tools performed
+  anywhere in the run. Its own earlier runs do not count, so the same command asked twice with
+  nothing changed is still a repeat. An Irreversible act keeps its key exactly: a transfer proposed
+  twice is one transfer.
+- **Replays in a row end the run, whichever ask they answered.** The circles bound counted the
+  replays of the latest ask only. A model that rotated through three finished writes for eleven
+  turns never showed more than four of any one of them and spent its whole budget. The bound now
+  also counts consecutive replays, over the exchanges on the native protocol and on the run for the
+  text protocol, and stops the run at the same limit a single repeated ask does.
 ## [0.18.0]
 
 Tracks SPEC v1.18, section 4.2 (the Local knowledge mode), as `Standard.Agents` 6.0.0.0 does.
