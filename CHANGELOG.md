@@ -4,6 +4,30 @@ All notable changes to `@hassanhabib/standard-agents` are documented here. The f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow
 the four-part scheme The Standard uses: model, service, fix, build.
 
+## [0.20.0]
+
+Tracks SPEC v1.20: three run-loop behaviours, all watched failing live while a client drove a
+GLM-backed agent through website tasks.
+
+### Added
+
+- **A run that keeps checking after its last change is told, then stopped.** Looks (Safe acts)
+  are counted from the last change, and only once something has changed, so reading before the
+  first change is free. At `idleLookLimit` (default 8, builder verb `idleLookLimit(n)`) the Brain
+  gets one note: answer now and say what you did, or make the next change. At twice the limit the
+  run ends with failure code `no_progress`.
+- **The same place looked at again and again is caught, before the first change too.** Looks are
+  counted per scope, the place the tool names, and a change anywhere resets them. At
+  `repeatLookLimit` (default 4, builder verb `repeatLookLimit(n)`) the Brain is told it has looked
+  at that place that many times and that what it needs is already in the results; at twice the
+  limit the run ends with `no_progress`. Watched live: forty reads of the same two files at
+  different offsets, and no change at all.
+
+### Changed
+
+- **A stopped run says what it did.** A run that ran out of turns, or was stopped for no progress,
+  after changing things now lists the changes from its own record (`tool scope`), never from
+  anything the model wrote. A run that changed nothing keeps the old message.
 ## [0.19.0]
 
 Tracks SPEC v1.19: two run-loop guards, both watched failing live while a client drove a
