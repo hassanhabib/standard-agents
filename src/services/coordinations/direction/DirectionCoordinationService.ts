@@ -328,8 +328,14 @@ export class DirectionCoordinationService {
   //
   // So a Safe act whose scope this run has since written to is claimed under a key that counts
   // the writes, which makes it a different act in the ledger: it runs, and a second identical
-  // read after the same write replays as before. Acts that are not Safe keep their key exactly:
-  // a transfer proposed twice is one transfer, whatever else happened in between.
+  // read after the same write replays as before.
+  //
+  // A Sensitive act is a look of a different kind: a build, a test run, a query. Its answer goes
+  // stale when anything is written, not only its own scope, so it is keyed on every write by
+  // another tool (v1.19). Watched live: a model edited a source file and asked to build again, and
+  // was handed the build output from before the edit, with a note saying it already had that. An
+  // Irreversible act keeps its key exactly: a transfer proposed twice is one transfer, whatever
+  // else happened in between.
   //
   // The writes are counted from what the run performed, because that is what every protocol has:
   // the text protocol carries no exchanges, and a count read from them alone never saw a write
@@ -337,16 +343,22 @@ export class DirectionCoordinationService {
   // with: a run picked up after a pause begins with nothing performed, and the writes before the
   // pause are in the exchanges it was handed. Whichever saw more writes saw what happened.
   private afterWhatChangedIt(context: AgentContext, effect: AgentEffect): AgentEffect {
-    if (effect.riskLevel !== "Safe" || effect.scope.length === 0) {
+    if (effect.riskLevel === "Irreversible" || effect.scope.length === 0) {
       return effect;
     }
 
-    const performedWrites = AgentRun.current()?.writesTo(effect.scope) ?? 0;
+    const anywhere = effect.riskLevel === "Sensitive";
+
+    const performedWrites = anywhere
+      ? (AgentRun.current()?.writesByOtherTools(effect.toolName) ?? 0)
+      : (AgentRun.current()?.writesTo(effect.scope) ?? 0);
 
     const exchangedWrites = context.toolExchanges.filter(
       (exchange) =>
         this.riskLevelFor(exchange.toolName) !== "Safe" &&
-        this.scopeFor(exchange.toolName, exchange.argumentsJson) === effect.scope,
+        (anywhere
+          ? exchange.toolName.toLowerCase() !== effect.toolName.toLowerCase()
+          : this.scopeFor(exchange.toolName, exchange.argumentsJson) === effect.scope),
     ).length;
 
     const writes = Math.max(performedWrites, exchangedWrites);

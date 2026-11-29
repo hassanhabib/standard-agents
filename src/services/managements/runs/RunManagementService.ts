@@ -246,8 +246,12 @@ export class RunManagementService {
           // perimeter has already answered it with a replay, a note, and the note alone; a model
           // still asking is going in circles, and every turn it is given from here is the same turn.
           const replaysOfLatestAsk = AgentRun.current()?.replaysOfLatestAsk ?? 0;
+          const consecutiveReplays = AgentRun.current()?.consecutiveReplays ?? 0;
 
-          if (context.status === "Working" && goingInCircles(context.toolExchanges, replaysOfLatestAsk, this.options.identicalCallLimit)) {
+          if (
+            context.status === "Working" &&
+            goingInCircles(context.toolExchanges, replaysOfLatestAsk, this.options.identicalCallLimit, consecutiveReplays)
+          ) {
             stoppedBecause = CIRCLES_MESSAGE(this.options.identicalCallLimit);
             break;
           }

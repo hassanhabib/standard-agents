@@ -597,4 +597,49 @@ describe("RunManagementService run logic", () => {
     verifyNoOtherCalls(dataCoordinationServiceMock, { retrieveRemoteTools: 1, recall: 1, remember: 1 });
   });
 
+  it("ShouldStopWhenReplayedAsksRotateTooOftenAsync", async () => {
+    // given
+    // Two reads the run already has, asked for in turn: a, b, a, b, and so on, each answered from
+    // the ledger. Watched live: a model rotated three identical file writes for eleven turns, and a
+    // bound that counted only the latest ask never saw more than four of any one of them. A run
+    // that keeps being answered from the ledger, whichever ask it rotates through, is going in
+    // circles the same way.
+    const { dataCoordinationServiceMock, decisionCoordinationServiceMock, directionCoordinationServiceMock, loggingBrokerMock, runManagementService } =
+      createRunManagementServiceTests({ maxTurns: 64 });
+
+    const expectedMessage =
+      "I asked for the same thing eight times and stopped: the run was going in circles, so it ended rather than spend the rest of its turns the same way; nothing was delivered.";
+
+    const { events, emit } = collectEvents();
+    dataCoordinationServiceMock.retrieveRemoteTools.mockResolvedValue([]);
+    dataCoordinationServiceMock.recall.mockImplementation(async (context) => recalled(context));
+
+    decisionCoordinationServiceMock.think.mockImplementation(async (context) =>
+      thoughtTool(context, "read_file", context.toolExchanges.length % 2 === 0 ? '{"path":"a.txt"}' : '{"path":"b.txt"}'),
+    );
+
+    // The first two asks run; every one after them is answered from the ledger, and says so.
+    directionCoordinationServiceMock.act.mockImplementation(async (context) =>
+      context.toolExchanges.length < 2 ? actedTool(context, "a page") : actedReplay(context, "a page"),
+    );
+
+    // when
+    const actualOutcome = await runManagementService.runWithEvents(createPromptRequest(createRandomString()), emit);
+
+    // then
+    // Two acts ran, then seven replays in a row: the eighth identical answer from the ledger ends
+    // the run, as it would had all eight asks been the same.
+    expect(actualOutcome).toEqual({
+      result: expectedMessage,
+      status: "Failed",
+      pendingEffect: null,
+      failure: { category: "Service", code: "going_in_circles", message: expectedMessage },
+    });
+
+    expect(events[events.length - 1]).toEqual({ type: "Status", content: expectedMessage });
+    expect(loggingBrokerMock.logOutcome).toHaveBeenCalledWith(`stopped: ${expectedMessage}`);
+    verifyNoOtherCalls(decisionCoordinationServiceMock, { think: 9 });
+    verifyNoOtherCalls(directionCoordinationServiceMock, { act: 9 });
+  });
+
 });

@@ -26,6 +26,7 @@ export class AgentRun {
   private readonly performed: PerformedEffect[] = [];
   private readonly replays = new Map<string, number>();
   private latestAskReplays = 0;
+  private replayStreak = 0;
   private sequence = 0;
   private processIndex = 0;
 
@@ -90,12 +91,21 @@ export class AgentRun {
 
     // An act that ran is not a repeat, whatever came before it.
     this.latestAskReplays = 0;
+    this.replayStreak = 0;
   }
 
   // How many times the ledger has answered the most recent ask that reached it, or zero when that
   // ask was performed. What a repetition bound reads between turns (SPEC.md 4.10, v1.14).
   public get replaysOfLatestAsk(): number {
     return this.latestAskReplays;
+  }
+
+  // How many asks in a row the ledger has answered with no act running in between, whichever asks
+  // they were. Watched live: a model rotated three finished writes for eleven turns, and a bound
+  // that watched one ask at a time never saw more than four of any of them. A run that keeps being
+  // answered from the ledger is going in circles, however it varies the question (v1.19).
+  public get consecutiveReplays(): number {
+    return this.replayStreak;
   }
 
   // Records that the run-once ledger answered this act again, and says how many times it has now
@@ -105,8 +115,21 @@ export class AgentRun {
     const replayed = (this.replays.get(idempotencyKey) ?? 0) + 1;
     this.replays.set(idempotencyKey, replayed);
     this.latestAskReplays = replayed;
+    this.replayStreak++;
 
     return replayed;
+  }
+
+  // How many acts this run has performed that were not Safe and were some other tool's: what a
+  // Sensitive act such as a build or a test run would see has changed that many times. The same
+  // tool's own earlier runs do not count, or every command would be new and none a repeat (v1.19).
+  public writesByOtherTools(toolName: string): number {
+    return this.performed.filter(
+      (performed) =>
+        performed.riskLevel !== undefined &&
+        performed.riskLevel !== "Safe" &&
+        performed.toolName.toLowerCase() !== toolName.toLowerCase(),
+    ).length;
   }
 
   // How many acts this run has performed on a scope that were not Safe: what a look at that scope
