@@ -33,6 +33,11 @@ export interface AgentContext {
   readonly payload: string;
   readonly rawReply: string;
   readonly narration: string;
+
+  // Why the model stopped this turn, as a native provider reported it (SPEC.md 6.2): stop,
+  // tool_calls, length, content_filter, or empty on the text path and when the provider named
+  // none. A turn's output like narration, cleared on entry, never outliving the turn.
+  readonly finishReason: string;
   readonly promptTokens: number;
   readonly completionTokens: number;
   readonly usageIsEstimated: boolean;
@@ -61,6 +66,7 @@ export function createAgentContext(prompt: string): AgentContext {
     payload: "",
     rawReply: "",
     narration: "",
+    finishReason: "",
     promptTokens: 0,
     completionTokens: 0,
     usageIsEstimated: false,

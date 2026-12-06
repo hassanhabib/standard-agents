@@ -83,6 +83,9 @@ export function interpretNatively(context: AgentContext, generation: GenerationR
     ...context,
     rawReply: generation.content,
     narration: generation.narration,
+
+    // Carried so the Decision tier can tell an answer from a generation that was cut off (6.2).
+    finishReason: generation.finishReason,
     promptTokens: generation.promptTokens,
     completionTokens: generation.completionTokens,
 

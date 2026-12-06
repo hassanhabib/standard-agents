@@ -190,6 +190,10 @@ function freshOfLastTurn(context: AgentContext): AgentContext {
     completionTokens: 0,
     usageIsEstimated: false,
     narration: "",
+
+    // So is the finish reason: the text path reports none, and a native turn's "length" must
+    // never be read against the next turn's answer.
+    finishReason: "",
   };
 }
 
