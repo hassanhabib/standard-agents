@@ -254,6 +254,27 @@ describe("DecisionCoordinationService think logic", () => {
     verifyNoOtherCalls(guardianOrchestrationServiceMock, { screen: 1 });
   });
 
+  it("ShouldReviseInsteadOfAnsweringWhenTheDraftWasCutWithNoCallOnThinkAsync", async () => {
+    // given: the model ran to the output limit (finish reason "length") mid-sentence, with no tool
+    // call made and no answer finished. Handed on, that fragment became the run's answer. A cut-off
+    // draft is a non-decision: it is sent back with the fact said, so the next step is smaller (SPEC.md 6.2).
+    const { inferenceOrchestrationServiceMock, guardianOrchestrationServiceMock, decisionCoordinationService } =
+      createDecisionCoordinationServiceTests();
+
+    const context = { ...createRandomContext(), systemPrompt: "" };
+    allowingGuardians(guardianOrchestrationServiceMock);
+    const cutOff = { ...decidedAnswer(context, "Step 1: open the file and then"), finishReason: "length", completionTokens: 8192 };
+    inferenceOrchestrationServiceMock.decide.mockResolvedValue(cutOff);
+
+    // when
+    const actualContext = await decisionCoordinationService.think(context);
+
+    // then
+    expect(actualContext.status).toBe("Revising");
+    expect(actualContext.observations.filter((observation) => observation.includes("cut off at the output limit after 8192 tokens"))).toHaveLength(1);
+    verifyNoOtherCalls(guardianOrchestrationServiceMock, { screen: 1 });
+  });
+
   it("ShouldAskForClarificationOnThinkIfSkillsConflictAsync", async () => {
     // given
     const { inferenceOrchestrationServiceMock, guardianOrchestrationServiceMock, decisionCoordinationService } =
