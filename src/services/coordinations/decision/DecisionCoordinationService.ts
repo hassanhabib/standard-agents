@@ -87,10 +87,16 @@ export class DecisionCoordinationService {
       const decided = await decide(resolution.context);
       const isFinalAnswer = decided.directionType.toLowerCase() === RETURN_RESPONSE_DIRECTION.toLowerCase();
 
-      // An empty answer is nothing to judge: a judge would rightly reject blank input, which
-      // would crash the turn. It goes back as it is; the brain simply had nothing to say.
-      if (!isFinalAnswer || decided.payload.trim().length === 0) {
+      if (!isFinalAnswer) {
         return decided;
+      }
+
+      // A final draft that is not a decision is sent back, not judged and not returned
+      // (SPEC.md 6.2): the one rule for every shape of it, whichever door asked.
+      const notDecided = await this.revisingANonDecision(resolution.context, decided);
+
+      if (notDecided !== null) {
+        return notDecided;
       }
 
       const rejected = await this.rejectedByGuardians(resolution.context, decided);
@@ -100,6 +106,24 @@ export class DecisionCoordinationService {
       // guardian set it this turn.
       return rejected ?? decided;
     });
+  }
+
+  // A decision is one of two things: a tool call, or an answer the user can read. A final draft
+  // that is neither is a non-decision (SPEC.md 6.2): no words and no call. It is not an answer, and
+  // not a draft the Judge can score, so it is sent back as a revision with the fact said, exactly as
+  // a malformed call is a turn the agent recovers from (6.1). Returned as it was, it used to become
+  // the run's answer: an empty payload a host then refused downstream, so the turn ended as a fault
+  // with nothing to show. Null when the draft is a decision.
+  private async revisingANonDecision(context: AgentContext, decided: AgentContext): Promise<AgentContext | null> {
+    const feedback = nonDecisionFeedback(decided);
+
+    if (feedback === null) {
+      return null;
+    }
+
+    await this.loggingBroker.logProcess("Decision", `Non-decision: ${nonDecisionName(decided)}; revising`);
+
+    return revising(context, decided, feedback);
   }
 
   // The loop screens what a tool returned before it can become an observation. It asks here
@@ -208,6 +232,24 @@ function revising(context: AgentContext, decided: AgentContext, feedback: string
     completionTokens: decided.completionTokens,
     usageIsEstimated: decided.usageIsEstimated,
   };
+}
+
+// What the next attempt is told after a non-decision (SPEC.md 6.2). The draft is not repeated: an
+// empty one has nothing to repeat.
+const EMPTY_REPLY_FEEDBACK =
+  "A previous reply was empty: no words and no tool call. An empty reply is never an answer. " +
+  "Reply with one tool call, or with the answer written for the user.";
+
+function nonDecisionFeedback(decided: AgentContext): string | null {
+  if (decided.payload.trim().length === 0) {
+    return EMPTY_REPLY_FEEDBACK;
+  }
+
+  return null;
+}
+
+function nonDecisionName(decided: AgentContext): string {
+  return decided.payload.trim().length === 0 ? "empty reply" : "non-decision";
 }
 
 function revisionFeedback(reason: string, draft: string): string {
