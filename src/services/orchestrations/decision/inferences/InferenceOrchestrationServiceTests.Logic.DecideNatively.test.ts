@@ -277,6 +277,19 @@ describe("InferenceOrchestrationService native logic", () => {
     expect(actualContext.payload).toBe("I'm not able to help with that.");
   });
 
+  it("ShouldCarryTheFinishReasonOfAGenerationAsync", async () => {
+    // given: the provider said why it stopped; the tier above can only act on it if it travels
+    const { brainServiceMock, inferenceOrchestrationService } = createNativeInferenceTests();
+    brainServiceMock.generateNatively.mockResolvedValue(createGenerationResult({ content: "The quote is forty dollars.", finishReason: "stop" }));
+
+    // when
+    const actualContext = await inferenceOrchestrationService.decide(createAgentContext(createRandomString()));
+
+    // then
+    expect(actualContext.finishReason).toBe("stop");
+    expect(actualContext.payload).toBe("The quote is forty dollars.");
+  });
+
   it("ShouldStillReadTheTextProtocolWhenTheBrainDoesNotSpeakNativelyAsync", async () => {
     // given
     const { brainServiceMock, usageServiceMock, inferenceOrchestrationService } = createNativeInferenceTests();
