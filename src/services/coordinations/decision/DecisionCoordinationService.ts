@@ -235,21 +235,40 @@ function revising(context: AgentContext, decided: AgentContext, feedback: string
 }
 
 // What the next attempt is told after a non-decision (SPEC.md 6.2). The draft is not repeated: an
-// empty one has nothing to repeat.
+// empty one has nothing to repeat, and a cut-off one would only invite the same length again.
 const EMPTY_REPLY_FEEDBACK =
   "A previous reply was empty: no words and no tool call. An empty reply is never an answer. " +
   "Reply with one tool call, or with the answer written for the user.";
+
+const CUT_OFF_REPLY_FEEDBACK =
+  "A previous reply was cut off at the output limit after {0} tokens, before it made a tool call or " +
+  "finished an answer, so it was discarded and nobody read it. Take a smaller step this time: one tool " +
+  "call, or a shorter answer written for the user. Never repeat a reply that long.";
+
+// The finish reason a generator reports when the output limit ended the generation (SPEC.md 3.2).
+const LENGTH_FINISH_REASON = "length";
 
 function nonDecisionFeedback(decided: AgentContext): string | null {
   if (decided.payload.trim().length === 0) {
     return EMPTY_REPLY_FEEDBACK;
   }
 
+  if (wasCutOff(decided)) {
+    return CUT_OFF_REPLY_FEEDBACK.replace("{0}", String(decided.completionTokens));
+  }
+
   return null;
 }
 
 function nonDecisionName(decided: AgentContext): string {
-  return decided.payload.trim().length === 0 ? "empty reply" : "non-decision";
+  return decided.payload.trim().length === 0 ? "empty reply" : "cut-off reply";
+}
+
+// A final draft the output limit ended is not an answer: whatever was finished, the model had not
+// finished. A tool call that arrived whole is a decision whatever the finish reason says, and this
+// is only asked of final drafts.
+function wasCutOff(decided: AgentContext): boolean {
+  return decided.finishReason.toLowerCase() === LENGTH_FINISH_REASON;
 }
 
 function revisionFeedback(reason: string, draft: string): string {
