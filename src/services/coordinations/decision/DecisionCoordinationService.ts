@@ -87,10 +87,16 @@ export class DecisionCoordinationService {
       const decided = await decide(resolution.context);
       const isFinalAnswer = decided.directionType.toLowerCase() === RETURN_RESPONSE_DIRECTION.toLowerCase();
 
-      // An empty answer is nothing to judge: a judge would rightly reject blank input, which
-      // would crash the turn. It goes back as it is; the brain simply had nothing to say.
-      if (!isFinalAnswer || decided.payload.trim().length === 0) {
+      if (!isFinalAnswer) {
         return decided;
+      }
+
+      // A final draft that is not a decision is sent back, not judged and not returned
+      // (SPEC.md 6.2): the one rule for every shape of it, whichever door asked.
+      const notDecided = await this.revisingANonDecision(resolution.context, decided);
+
+      if (notDecided !== null) {
+        return notDecided;
       }
 
       const rejected = await this.rejectedByGuardians(resolution.context, decided);
@@ -100,6 +106,24 @@ export class DecisionCoordinationService {
       // guardian set it this turn.
       return rejected ?? decided;
     });
+  }
+
+  // A decision is one of two things: a tool call, or an answer the user can read. A final draft
+  // that is neither is a non-decision (SPEC.md 6.2): no words and no call. It is not an answer, and
+  // not a draft the Judge can score, so it is sent back as a revision with the fact said, exactly as
+  // a malformed call is a turn the agent recovers from (6.1). Returned as it was, it used to become
+  // the run's answer: an empty payload a host then refused downstream, so the turn ended as a fault
+  // with nothing to show. Null when the draft is a decision.
+  private async revisingANonDecision(context: AgentContext, decided: AgentContext): Promise<AgentContext | null> {
+    const feedback = nonDecisionFeedback(decided);
+
+    if (feedback === null) {
+      return null;
+    }
+
+    await this.loggingBroker.logProcess("Decision", `Non-decision: ${nonDecisionName(decided)}; revising`);
+
+    return revising(context, decided, feedback);
   }
 
   // The loop screens what a tool returned before it can become an observation. It asks here
@@ -190,6 +214,10 @@ function freshOfLastTurn(context: AgentContext): AgentContext {
     completionTokens: 0,
     usageIsEstimated: false,
     narration: "",
+
+    // So is the finish reason: the text path reports none, and a native turn's "length" must
+    // never be read against the next turn's answer.
+    finishReason: "",
   };
 }
 
@@ -204,6 +232,43 @@ function revising(context: AgentContext, decided: AgentContext, feedback: string
     completionTokens: decided.completionTokens,
     usageIsEstimated: decided.usageIsEstimated,
   };
+}
+
+// What the next attempt is told after a non-decision (SPEC.md 6.2). The draft is not repeated: an
+// empty one has nothing to repeat, and a cut-off one would only invite the same length again.
+const EMPTY_REPLY_FEEDBACK =
+  "A previous reply was empty: no words and no tool call. An empty reply is never an answer. " +
+  "Reply with one tool call, or with the answer written for the user.";
+
+const CUT_OFF_REPLY_FEEDBACK =
+  "A previous reply was cut off at the output limit after {0} tokens, before it made a tool call or " +
+  "finished an answer, so it was discarded and nobody read it. Take a smaller step this time: one tool " +
+  "call, or a shorter answer written for the user. Never repeat a reply that long.";
+
+// The finish reason a generator reports when the output limit ended the generation (SPEC.md 3.2).
+const LENGTH_FINISH_REASON = "length";
+
+function nonDecisionFeedback(decided: AgentContext): string | null {
+  if (decided.payload.trim().length === 0) {
+    return EMPTY_REPLY_FEEDBACK;
+  }
+
+  if (wasCutOff(decided)) {
+    return CUT_OFF_REPLY_FEEDBACK.replace("{0}", String(decided.completionTokens));
+  }
+
+  return null;
+}
+
+function nonDecisionName(decided: AgentContext): string {
+  return decided.payload.trim().length === 0 ? "empty reply" : "cut-off reply";
+}
+
+// A final draft the output limit ended is not an answer: whatever was finished, the model had not
+// finished. A tool call that arrived whole is a decision whatever the finish reason says, and this
+// is only asked of final drafts.
+function wasCutOff(decided: AgentContext): boolean {
+  return decided.finishReason.toLowerCase() === LENGTH_FINISH_REASON;
 }
 
 function revisionFeedback(reason: string, draft: string): string {

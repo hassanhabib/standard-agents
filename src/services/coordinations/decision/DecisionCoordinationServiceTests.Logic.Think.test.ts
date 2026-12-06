@@ -234,21 +234,44 @@ describe("DecisionCoordinationService think logic", () => {
     expect(loggingBrokerMock.logProcess).toHaveBeenCalledWith("Decision", `Contract -> REJECTED: ${reason}`);
   });
 
-  it("ShouldReturnEmptyAnswerWithoutJudgingOnThinkAsync", async () => {
-    // given
+  it("ShouldReviseInsteadOfAnsweringWhenTheDraftIsEmptyOnThinkAsync", async () => {
+    // given: the model stopped with no words and no call. Handed on, that became the run's answer,
+    // and a host refusing an empty payload downstream ended the turn as a fault. An empty reply is
+    // never an answer: it is a non-decision, and the turn is a revision (SPEC.md 6.2).
     const { inferenceOrchestrationServiceMock, guardianOrchestrationServiceMock, decisionCoordinationService } =
       createDecisionCoordinationServiceTests();
 
     const context = { ...createRandomContext(), systemPrompt: "" };
-    const expectedContext = decidedAnswer(context, "  ");
     allowingGuardians(guardianOrchestrationServiceMock);
-    inferenceOrchestrationServiceMock.decide.mockResolvedValue(expectedContext);
+    inferenceOrchestrationServiceMock.decide.mockResolvedValue(decidedAnswer(context, "  "));
 
     // when
     const actualContext = await decisionCoordinationService.think(context);
 
     // then
-    expect(actualContext).toEqual(expectedContext);
+    expect(actualContext.status).toBe("Revising");
+    expect(actualContext.observations.filter((observation) => observation.toLowerCase().includes("empty"))).toHaveLength(1);
+    verifyNoOtherCalls(guardianOrchestrationServiceMock, { screen: 1 });
+  });
+
+  it("ShouldReviseInsteadOfAnsweringWhenTheDraftWasCutWithNoCallOnThinkAsync", async () => {
+    // given: the model ran to the output limit (finish reason "length") mid-sentence, with no tool
+    // call made and no answer finished. Handed on, that fragment became the run's answer. A cut-off
+    // draft is a non-decision: it is sent back with the fact said, so the next step is smaller (SPEC.md 6.2).
+    const { inferenceOrchestrationServiceMock, guardianOrchestrationServiceMock, decisionCoordinationService } =
+      createDecisionCoordinationServiceTests();
+
+    const context = { ...createRandomContext(), systemPrompt: "" };
+    allowingGuardians(guardianOrchestrationServiceMock);
+    const cutOff = { ...decidedAnswer(context, "Step 1: open the file and then"), finishReason: "length", completionTokens: 8192 };
+    inferenceOrchestrationServiceMock.decide.mockResolvedValue(cutOff);
+
+    // when
+    const actualContext = await decisionCoordinationService.think(context);
+
+    // then
+    expect(actualContext.status).toBe("Revising");
+    expect(actualContext.observations.filter((observation) => observation.includes("cut off at the output limit after 8192 tokens"))).toHaveLength(1);
     verifyNoOtherCalls(guardianOrchestrationServiceMock, { screen: 1 });
   });
 
