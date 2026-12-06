@@ -51,7 +51,7 @@ describe("BrainService native logic", () => {
   it("ShouldKeepWhatOldCallsWereAndDropWhatTheyReturnedAsync", async () => {
     // given
     const { generatorBrokerV1Mock, brainService } = createNativeBrainServiceTests({ elisionWindow: 1 });
-    const older = createExchange({ callId: "call_1", toolName: "grep_files", argumentsJson: '{"q":"x"}', result: "many matches" });
+    const older = createExchange({ callId: "call_1", toolName: "grep_files", argumentsJson: '{"q":"x"}', result: "match ".repeat(40) });
     const newest = createExchange({ callId: "call_2", toolName: "read_file", argumentsJson: '{"path":"b.ts"}', result: "the newest" });
     generatorBrokerV1Mock.generate.mockResolvedValue(createRandomGeneration());
 
@@ -64,11 +64,37 @@ describe("BrainService native logic", () => {
     const messages = generatorBrokerV1Mock.generate.mock.calls[0]?.[0] as Array<{ role: string; content: string; toolCalls: unknown[] }>;
     const toolMessages = messages.filter((message) => message.role === "Tool");
 
-    expect(toolMessages[0]?.content).toBe("[result elided by client: 12 bytes]");
+    expect(toolMessages[0]?.content).toBe("[result elided by client: 240 bytes]");
     expect(toolMessages[1]?.content).toBe("the newest");
 
     // The call itself survives: the model still knows the act happened and what it asked for.
     expect(messages.filter((message) => message.toolCalls.length > 0)).toHaveLength(2);
+  });
+
+  it("ShouldKeepAShortResultWhateverTheWindowSaysAsync", async () => {
+    // given
+    // pacman-2 (2026-12-06): the turn's only edit failed with a 99-byte refusal, the window had moved
+    // on three calls later, and the server read "[result elided by client: 99 bytes]" as a write.
+    // A result that costs about what its marker costs buys nothing by leaving, and may be the one
+    // fact the rest of the turn depends on.
+    const { generatorBrokerV1Mock, brainService } = createNativeBrainServiceTests({ elisionWindow: 1 });
+    const refused = createExchange({ callId: "call_1", toolName: "edit_file", result: "old_text was not found in App/App.csproj. Nothing changed." });
+    const long = createExchange({ callId: "call_2", toolName: "read_file", result: "x".repeat(300) });
+    const newest = createExchange({ callId: "call_3", toolName: "list_directory", result: "App/" });
+    generatorBrokerV1Mock.generate.mockResolvedValue(createRandomGeneration());
+
+    const ask = createNativeAsk("carry on", { exchanges: [refused, long, newest] });
+
+    // when
+    await brainService.generateNatively(ask);
+
+    // then
+    const messages = generatorBrokerV1Mock.generate.mock.calls[0]?.[0] as Array<{ role: string; content: string }>;
+    const toolMessages = messages.filter((message) => message.role === "Tool");
+
+    expect(toolMessages[0]?.content).toBe("old_text was not found in App/App.csproj. Nothing changed.");
+    expect(toolMessages[1]?.content).toBe("[result elided by client: 300 bytes]");
+    expect(toolMessages[2]?.content).toBe("App/");
   });
 
   it("ShouldKeepTheAnswerAReplayPointsBackToAsync", async () => {
@@ -89,7 +115,7 @@ describe("BrainService native logic", () => {
       callId: "call_2",
       toolName: "read_file",
       argumentsJson: '{"path":"index.html","offset":401}',
-      result: "lines 401 to 800",
+      result: "line ".repeat(40),
     });
 
     const replay = createExchange({
@@ -113,7 +139,7 @@ describe("BrainService native logic", () => {
     const toolMessages = messages.filter((message) => message.role === "Tool");
 
     expect(toolMessages[0]?.content).toBe("lines 1 to 400");
-    expect(toolMessages[1]?.content).toBe("[result elided by client: 16 bytes]");
+    expect(toolMessages[1]?.content).toBe("[result elided by client: 200 bytes]");
   });
 
   it("ShouldCarryOnlyTheObservationsNoCallAccountsForAsync", async () => {
@@ -195,7 +221,9 @@ describe("BrainService native logic", () => {
       .mockRejectedValueOnce(createTooLargeRejection())
       .mockResolvedValueOnce(generation);
 
-    const ask = createNativeAsk("go", { exchanges: [createExchange({ callId: "call_1" }), createExchange({ callId: "call_2" })] });
+    const ask = createNativeAsk("go", {
+      exchanges: [createExchange({ callId: "call_1", result: "x".repeat(200) }), createExchange({ callId: "call_2", result: "y".repeat(200) })],
+    });
 
     // when
     const actualGeneration = await brainService.generateNatively(ask);
