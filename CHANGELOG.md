@@ -4,6 +4,32 @@ All notable changes to `@hassanhabib/standard-agents` are documented here. The f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow
 the four-part scheme The Standard uses: model, service, fix, build.
 
+## [0.22.0]
+
+Tracks SPEC v1.21: a non-decision is never the answer. Both behaviours were watched failing live while
+a client drove an agent through a coding task, and one more was caught in the same run.
+
+### Added
+
+- **A final draft that is not a decision is sent back, not returned.** A decision is a tool call, or
+  an answer the user can read. A final draft with no words and no call, or one the output limit cut
+  short (finish reason `length`) before it made a call or finished an answer, is a non-decision: the
+  coordination does not judge it and does not return it. The turn becomes a revision with the fact
+  said in one observation, so the next step is smaller. Watched live: a cut-off plan became the run's
+  answer, and an empty payload was refused downstream so the turn ended as a fault with nothing to
+  show. A tool call that arrived whole stays a decision whatever the finish reason says.
+- **`finishReason` on `AgentContext`.** The native generation's finish reason rides with the decided
+  context (`"stop"`, `"length"`, `"tool_calls"`, or `""` when the generator gave none) and is cleared
+  for each fresh turn, so a coordination can tell a finished answer from a cut one.
+
+### Fixed
+
+- **A short tool result is never elided.** A result at or under 128 bytes is sent whole whatever the
+  elision window says: the marker that would replace it costs about as much, and the result may be
+  the one fact the rest of the turn depends on. Watched live: the turn's only edit failed with a
+  58-byte refusal, the window moved on three calls later, and the server read the marker as a
+  successful write.
+
 ## [0.21.0]
 
 One Data-nature behaviour, watched failing live while a client drove an agent through a website task.
