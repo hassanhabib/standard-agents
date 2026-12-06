@@ -15,6 +15,12 @@ import type { NativeAsk, NativeOptions } from "../../../models/foundations/brain
 
 const ELIDED_RESULT = (bytes: number): string => `[result elided by client: ${bytes} bytes]`;
 
+// A result at or under this many bytes is never elided. Eliding exists to buy context, and a result
+// this short costs about what the marker replacing it costs, so nothing is bought and a fact is
+// lost. Watched live (2026-12-06): a turn's only edit failed with a 58-byte refusal, the window
+// moved on three calls later, and the server read the marker as a successful write.
+export const ELISION_FLOOR_BYTES = 128;
+
 export function buildConversation(ask: NativeAsk, elisionWindow: number): readonly ConversationMessage[] {
   const messages: ConversationMessage[] = [];
 
@@ -53,7 +59,8 @@ export function buildConversation(ask: NativeAsk, elisionWindow: number): readon
 
 // A call and its answer, as the two messages the wire wants: the assistant's call, then the tool's
 // reply bound to it by id. An elided call keeps what it was and loses what it returned, so the
-// model still knows the act happened and does not read the bytes again.
+// model still knows the act happened and does not read the bytes again. A short result is never
+// elided, whatever the window says.
 function exchangeMessages(exchanges: readonly ToolExchange[], keptCallIds: ReadonlySet<string>): ConversationMessage[] {
   const messages: ConversationMessage[] = [];
 
@@ -64,8 +71,9 @@ function exchangeMessages(exchanges: readonly ToolExchange[], keptCallIds: Reado
       ]),
     );
 
-    const kept = keptCallIds.has(exchange.callId);
-    const content = kept ? exchange.result : ELIDED_RESULT(Buffer.byteLength(exchange.result, "utf8"));
+    const bytes = Buffer.byteLength(exchange.result, "utf8");
+    const kept = keptCallIds.has(exchange.callId) || bytes <= ELISION_FLOOR_BYTES;
+    const content = kept ? exchange.result : ELIDED_RESULT(bytes);
     messages.push(toolMessage(exchange.callId, exchange.toolName, content));
   }
 
