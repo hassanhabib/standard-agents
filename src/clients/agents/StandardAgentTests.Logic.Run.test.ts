@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { InMemorySessionBroker } from "../../brokers/sessions/InMemorySessionBroker.js";
 import { createPromptRequest } from "../../models/clients/agents/PromptRequest.js";
+import { HttpResponseException } from "../../models/brokers/https/HttpResponseException.js";
 import type { McpBroker } from "../../brokers/mcps/McpBroker.js";
 import { StandardAgent } from "./StandardAgent.js";
 import { createRandomString, createScriptedBrain, createSkillSource, createStubTool } from "./StandardAgentTests.js";
@@ -245,4 +246,47 @@ describe("StandardAgent run logic", () => {
     expect(brain.calls[1]?.userPrompt).toContain("JSON");
   });
 
+});
+
+describe("StandardAgent what was done", () => {
+  it("ShouldEndAsAStopThatSaysWhatWasDoneWhenTheBrainGoesAwayAfterAWriteOnRunAsync", async () => {
+    // given — the Brain answers once, then the provider fails every call after it (SPEC.md 4.10, v1.22)
+    const writes: string[] = [];
+    let calls = 0;
+
+    const writeFile = {
+      name: "write_file",
+      description: "writes a file",
+      risk: "Sensitive" as const,
+      scopeOf: (input: string): string => input.split(" ")[0] ?? "",
+      execute: async (input: string): Promise<string> => {
+        writes.push(input);
+
+        return "written";
+      },
+    };
+
+    const agent = new StandardAgent()
+      .onBrain(async () => {
+        if (calls++ === 0) {
+          return "ACTION: write_file: index.html <html>hello</html>";
+        }
+
+        throw new HttpResponseException(503, "model not available");
+      })
+      .tool(writeFile)
+      .maxTurns(5);
+
+    // when
+    const actualOutcome = await agent.runAsync("make the page");
+
+    // then
+    expect(writes).toHaveLength(1);
+    expect(actualOutcome.status).toBe("Failed");
+    expect(actualOutcome.failure?.code).toBe("dependency_failed");
+    expect(actualOutcome.failure?.category).toBe("Dependency");
+    expect(actualOutcome.failure?.message).toBe(actualOutcome.result);
+    expect(actualOutcome.result).toContain("not available right now (503)");
+    expect(actualOutcome.result).toMatch(/What was done: write_file index\.html\.$/);
+  });
 });

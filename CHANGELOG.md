@@ -4,6 +4,40 @@ All notable changes to `@hassanhabib/standard-agents` are documented here. The f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow
 the four-part scheme The Standard uses: model, service, fix, build.
 
+## [0.23.0]
+
+Tracks SPEC v1.22: a stopped run says what it did. Watched live: a run wrote a 25,943-character page
+to disk, the provider then answered "model not available" three times, and the run ended failed and
+empty with the page sitting there unannounced.
+
+### Added
+
+- **A fault after a change is a stop, not a bare error.** When the loop faults after the run performed
+  a change (an act that was not Safe), the run ends `Failed` with a failure whose category is the
+  fault's, whose code is `dependency_failed` for a dependency fault and `run_failed` otherwise, and
+  whose message is the fault's most specific sentence followed by what was done. The fault is still
+  logged as the fault it was. A fault that found nothing performed throws exactly as before.
+- **Every stop after a change says what was done.** Cancellation, a budget, the turn cap, going in
+  circles, no progress: each stop's result ends with `What was done: <tool> <scope>; <tool>.`, read from
+  the record of performed effects and never from the Brain. Each performed change once, as the tool and
+  the scope it named, the name alone when it named none, and never the arguments or the output. The
+  stop's status and code are unchanged, and nothing is written to the session.
+- **`failure` on the Status event that reports a stop.** The same record the outcome carries, with the
+  whole result as the event's content, and absent on every other event, so an exposer reading the
+  stream can end it with the error the stop is (SPEC.md 3.6, 4.14.3).
+- **`AgentFailureCode` gains `dependency_failed` and `run_failed`**; the never-raised `dependency` is
+  removed.
+- **Conformance runner:** `generatorFaultsWhenExhausted`, the scripted Brain that fails every call once
+  its replies are spent. Vectors 99 and 100 of the reference suite pass.
+
+### Fixed
+
+- **A tool with no scope was reported by its arguments.** `changesMade` printed `tool arguments` when the
+  tool named no scope, which could put what the run was protected from saying into the stop's result.
+  It now prints the name alone.
+- **"Nothing was delivered" was said of a run that delivered something.** The circles stop drops the
+  clause when the run changed something, as the turn cap already did.
+
 ## [0.22.0]
 
 Tracks SPEC v1.21: a non-decision is never the answer. Both behaviours were watched failing live while

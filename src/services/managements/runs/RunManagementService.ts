@@ -14,7 +14,7 @@ import { createAgentContext, type AgentContext } from "../../../models/orchestra
 import type { DataCoordinationService } from "../../coordinations/data/DataCoordinationService.js";
 import type { DecisionCoordinationService } from "../../coordinations/decision/DecisionCoordinationService.js";
 import type { DirectionCoordinationService } from "../../coordinations/direction/DirectionCoordinationService.js";
-import type { AgentFailureCode } from "../../../models/clients/agents/AgentFailure.js";
+import type { AgentFailure, AgentFailureCode } from "../../../models/clients/agents/AgentFailure.js";
 import { CANCELLED_MESSAGE, CIRCLES_MESSAGE, exhaustion, goingInCircles, type AgentSpend } from "./RunManagementService.Budgets.js";
 
 // Which kind of stop it was, for the caller that switches on codes rather than reading sentences.
@@ -23,7 +23,7 @@ function failureCodeFor(stoppedBecause: string, identicalCallLimit: number): Age
     return "cancelled";
   }
 
-  if (stoppedBecause === CIRCLES_MESSAGE(identicalCallLimit)) {
+  if (stoppedBecause === CIRCLES_MESSAGE(identicalCallLimit) || stoppedBecause === circlesMessageFor(identicalCallLimit, ["a change"])) {
     return "going_in_circles";
   }
 
@@ -34,14 +34,22 @@ function failureCodeFor(stoppedBecause: string, identicalCallLimit: number): Age
   return "budget_exhausted";
 }
 
-// What a run says when it stops after changing things: what it changed, from the record, so
-// "nothing was delivered" is never said of a run that wrote three files (v1.20).
+// What a run says when it stops after changing things: what it changed, from the record, each
+// performed change once, so "nothing was delivered" is never said of a run that wrote three
+// files (SPEC.md 4.10, v1.20, v1.22).
 function withWhatWasDone(message: string, changes: readonly string[]): string {
   if (changes.length === 0) {
     return message;
   }
 
-  return `${message} What was done: ${[...new Set(changes)].join("; ")}.`;
+  return `${message} What was done: ${changes.join("; ")}.`;
+}
+
+// The circles stop after a change: "nothing was delivered" would be false of it (v1.22).
+function circlesMessageFor(identicalCallLimit: number, changes: readonly string[]): string {
+  const message = CIRCLES_MESSAGE(identicalCallLimit);
+
+  return changes.length === 0 ? message : message.replace(/; nothing was delivered\.$/, ".");
 }
 
 const NO_PROGRESS_MESSAGE = "I stopped: after my last change I kept checking instead of finishing, so the run ended there.";
@@ -54,7 +62,7 @@ const NO_PROGRESS_NOTE = (looks: number): string =>
   `[You have looked ${String(looks)} times since your last change without changing anything. ` +
   `If the task is done, answer now and say what you did. Otherwise make the next change.]`;
 import { isCitingKnowledge, withCitations } from "./RunManagementService.Citations.js";
-import { createTryCatch, type TryCatch } from "./RunManagementService.Exceptions.js";
+import { createTryCatch, failureOfFault, mapAndLogRunException, type TryCatch } from "./RunManagementService.Exceptions.js";
 import { createLiveNarrator, voiceNarration, voiceObservedNarration } from "./RunManagementService.Narration.js";
 import { screened } from "./RunManagementService.Screening.js";
 import { beginSession, loadSession, peekSession, resumedRunId, saveSession } from "./RunManagementService.Sessions.js";
@@ -181,6 +189,13 @@ export class RunManagementService {
       const startedOn = this.timeBroker.getCurrentDateTime();
       let stoppedBecause: string | null = null;
 
+      // A fault after a change (SPEC.md 4.10, v1.22): the run wrote a file, then lost its model.
+      // The write happened whatever the fault says, so the run ends as a stop that says what it
+      // did, not as a bare error with an empty answer. Watched live: a page of 25,943 characters
+      // sat on disk, the provider answered "model not available" three times, and the run ended
+      // failed and empty. A fault that found nothing performed surfaces as it always did.
+      let faultedFailure: AgentFailure | null = null;
+
       // The same spend, kept in the two halves a person reads it in and marked estimated once any
       // call in it was counted here rather than reported (SPEC.md 3.4). One estimate in the sum
       // makes the sum an estimate.
@@ -277,7 +292,7 @@ export class RunManagementService {
             context.status === "Working" &&
             goingInCircles(context.toolExchanges, replaysOfLatestAsk, this.options.identicalCallLimit, consecutiveReplays)
           ) {
-            stoppedBecause = CIRCLES_MESSAGE(this.options.identicalCallLimit);
+            stoppedBecause = circlesMessageFor(this.options.identicalCallLimit, AgentRun.current()?.changesMade ?? []);
             break;
           }
 
@@ -292,7 +307,7 @@ export class RunManagementService {
             (looksSinceLastChange >= this.options.idleLookLimit * 2 ||
               (mostLookedAt !== null && mostLookedAt.looks >= this.options.repeatLookLimit * 2))
           ) {
-            stoppedBecause = withWhatWasDone(NO_PROGRESS_MESSAGE, AgentRun.current()?.changesMade ?? []);
+            stoppedBecause = NO_PROGRESS_MESSAGE;
             break;
           }
 
@@ -324,30 +339,36 @@ export class RunManagementService {
           }
         }
       } catch (error: unknown) {
-        if (signal?.aborted !== true) {
+        if (signal?.aborted === true) {
+          stoppedBecause = CANCELLED_MESSAGE;
+        } else if ((AgentRun.current()?.changesMade.length ?? 0) > 0) {
+          const mapped = await mapAndLogRunException(this.loggingBroker, error);
+          faultedFailure = failureOfFault(mapped);
+          stoppedBecause = faultedFailure.message;
+        } else {
           throw error;
         }
-
-        stoppedBecause = CANCELLED_MESSAGE;
       }
 
-      // Cancelled or out of budget: reported as a Status rather than a Response, because it is
-      // not an answer, and never remembered or written back as one (SPEC.md 4.10, 4.11).
+      // Cancelled, out of budget, going in circles, or faulted after a change: reported as a Status
+      // rather than a Response, because it is not an answer, and never remembered or written back
+      // as one (SPEC.md 4.10, 4.11). The one Status event carries the whole stop, what was done
+      // included, and the failure record, so an exposer can end its stream with the error the stop
+      // is (SPEC.md 3.6, 4.14.3, v1.22).
       if (stoppedBecause !== null) {
+        const stoppedResult = withWhatWasDone(stoppedBecause, AgentRun.current()?.changesMade ?? []);
+
+        const failure: AgentFailure = {
+          category: faultedFailure?.category ?? "Service",
+          code: faultedFailure?.code ?? failureCodeFor(stoppedBecause, this.options.identicalCallLimit),
+          message: stoppedResult,
+        };
+
         await this.loggingBroker.logOutcome(`stopped: ${stoppedBecause}`);
-        await emit({ type: "Status", content: stoppedBecause });
+        await emit({ type: "Status", content: stoppedResult, failure });
         await this.loggingBroker.logOutcome("done: Failed");
 
-        return {
-          result: stoppedBecause,
-          status: "Failed",
-          pendingEffect: null,
-          failure: {
-            category: "Service",
-            code: failureCodeFor(stoppedBecause, this.options.identicalCallLimit),
-            message: stoppedBecause,
-          },
-        };
+        return { result: stoppedResult, status: "Failed", pendingEffect: null, failure };
       }
 
       // Turns ran out with the loop still Working: no answer was delivered, and the last tool
@@ -359,16 +380,13 @@ export class RunManagementService {
         const changes = AgentRun.current()?.changesMade ?? [];
         const ranOut = changes.length === 0 ? TURNS_EXHAUSTED_MESSAGE : withWhatWasDone(TURNS_EXHAUSTED_AFTER_CHANGES_MESSAGE, changes);
 
+        const failure: AgentFailure = { category: "Service", code: "turns_exhausted", message: ranOut };
+
         await this.loggingBroker.logOutcome(`stopped: ${ranOut}`);
-        await emit({ type: "Status", content: ranOut });
+        await emit({ type: "Status", content: ranOut, failure });
         await this.loggingBroker.logOutcome("done: Working");
 
-        return {
-          result: ranOut,
-          status: "Working",
-          pendingEffect: null,
-          failure: { category: "Service", code: "turns_exhausted", message: ranOut },
-        };
+        return { result: ranOut, status: "Working", pendingEffect: null, failure };
       }
 
       if (context.status === "Revising") {
