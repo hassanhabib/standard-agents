@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { HttpResponseException } from "../../../models/brokers/https/HttpResponseException.js";
 import { createPromptRequest } from "../../../models/clients/agents/PromptRequest.js";
+import { createAgentBudget } from "../../../models/coordinations/agents/AgentBudget.js";
 import { AgentCoordinationDependencyException } from "../../../models/coordinations/agents/exceptions/AgentCoordinationDependencyException.js";
 import { BrainDependencyException } from "../../../models/foundations/brains/exceptions/BrainDependencyException.js";
 import { UnavailableBrainException } from "../../../models/foundations/brains/exceptions/UnavailableBrainException.js";
@@ -115,7 +116,7 @@ describe("RunManagementService what was done", () => {
   it("ShouldSayWhatWasDoneWhenTheBudgetRunsOutAfterAChangeAsync", async () => {
     // given — one token is spent by the first turn, so the second boundary stops the run
     const { dataCoordinationServiceMock, decisionCoordinationServiceMock, directionCoordinationServiceMock, runManagementService } =
-      createRunManagementServiceTests({ maxTurns: 5, budget: { maxTokens: 1 } });
+      createRunManagementServiceTests({ maxTurns: 5, budget: createAgentBudget({ maxTokens: 1 }) });
 
     const { events, emit } = collectEvents();
     dataCoordinationServiceMock.retrieveRemoteTools.mockResolvedValue([]);

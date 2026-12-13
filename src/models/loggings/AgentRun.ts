@@ -138,10 +138,12 @@ export class AgentRun {
     return this.looks;
   }
 
-  // What this run changed, in order, as "tool scope" lines: what a stopped run can honestly say
-  // it did, read from the record rather than from anything the model wrote (v1.20).
+  // What this run changed, in order, as "tool scope" lines, the name alone when the tool named no
+  // scope: what a stopped run can honestly say it did, read from the record rather than from
+  // anything the model wrote, and never the arguments or the output, which may hold what the run
+  // was protected from saying (SPEC.md 4.10, 4.9, v1.22).
   public get changesMade(): readonly string[] {
-    return this.performed.filter(isChange).map((effect) => `${effect.toolName} ${effect.scope ?? effect.arguments}`.trim());
+    return this.performed.filter(isChange).map((effect) => `${effect.toolName} ${effect.scope ?? ""}`.trim());
   }
 
   // How many times the ledger has answered the most recent ask that reached it, or zero when that

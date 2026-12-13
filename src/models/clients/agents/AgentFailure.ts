@@ -8,7 +8,11 @@ export type AgentFailureCode =
   | "going_in_circles"
   | "no_progress"
   | "content_filter"
-  | "dependency";
+  // Something the run depends on (the brain, a tool server, a store) failed after the run had
+  // already changed something, and the run ended as a stop saying what it did (SPEC.md 4.10,
+  // 4.14.3, v1.22); and the same for any other fault.
+  | "dependency_failed"
+  | "run_failed";
 
 export type AgentFailureCategory =
   | "Validation"

@@ -117,7 +117,7 @@ describe("RunManagementService run logic", () => {
       failure: { category: "Service", code: "turns_exhausted", message: expectedMessage },
     });
 
-    expect(events[events.length - 1]).toEqual({ type: "Status", content: expectedMessage });
+    expect(events[events.length - 1]).toEqual({ type: "Status", content: expectedMessage, failure: actualOutcome.failure });
     expect(loggingBrokerMock.logOutcome).toHaveBeenCalledWith(`stopped: ${expectedMessage}`);
     verifyNoOtherCalls(decisionCoordinationServiceMock, { think: 3 });
     verifyNoOtherCalls(dataCoordinationServiceMock, { retrieveRemoteTools: 1, recall: 3 });
@@ -161,7 +161,7 @@ describe("RunManagementService run logic", () => {
       failure: { category: "Service", code: "going_in_circles", message: expectedMessage },
     });
 
-    expect(events[events.length - 1]).toEqual({ type: "Status", content: expectedMessage });
+    expect(events[events.length - 1]).toEqual({ type: "Status", content: expectedMessage, failure: actualOutcome.failure });
     expect(loggingBrokerMock.logOutcome).toHaveBeenCalledWith(`stopped: ${expectedMessage}`);
     verifyNoOtherCalls(decisionCoordinationServiceMock, { think: 8 });
     verifyNoOtherCalls(directionCoordinationServiceMock, { act: 8 });
@@ -293,7 +293,7 @@ describe("RunManagementService run logic", () => {
       failure: { category: "Service", code: "cancelled", message: expectedMessage },
     });
 
-    expect(events).toEqual([{ type: "Status", content: expectedMessage }]);
+    expect(events).toEqual([{ type: "Status", content: expectedMessage, failure: actualOutcome.failure }]);
     expect(loggingBrokerMock.logOutcome).toHaveBeenCalledWith(`stopped: ${expectedMessage}`);
     verifyNoOtherCalls(dataCoordinationServiceMock, { retrieveRemoteTools: 1 });
     verifyNoOtherCalls(decisionCoordinationServiceMock);
@@ -636,7 +636,7 @@ describe("RunManagementService run logic", () => {
       failure: { category: "Service", code: "going_in_circles", message: expectedMessage },
     });
 
-    expect(events[events.length - 1]).toEqual({ type: "Status", content: expectedMessage });
+    expect(events[events.length - 1]).toEqual({ type: "Status", content: expectedMessage, failure: actualOutcome.failure });
     expect(loggingBrokerMock.logOutcome).toHaveBeenCalledWith(`stopped: ${expectedMessage}`);
     verifyNoOtherCalls(decisionCoordinationServiceMock, { think: 9 });
     verifyNoOtherCalls(directionCoordinationServiceMock, { act: 9 });
