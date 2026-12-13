@@ -27,6 +27,7 @@ import {
   type AgentOutcome,
   type AgentStreamEvent,
   type GeneratorBroker,
+  HttpResponseException,
   type McpBroker,
   type McpTool,
   type RiskLevel,
@@ -38,6 +39,7 @@ interface Vector {
   readonly description: string;
   readonly file: string;
   readonly generatorReplies: readonly string[];
+  readonly generatorFaultsWhenExhausted?: boolean;
   readonly tools?: Readonly<Record<string, string>>;
   readonly prompt: string;
   readonly expect: Readonly<Record<string, unknown>>;
@@ -90,6 +92,7 @@ const SUPPORTED_SETUP_FIELDS: ReadonlySet<string> = new Set([
   "description",
   "file",
   "generatorReplies",
+  "generatorFaultsWhenExhausted",
   "tools",
   "prompt",
   "expect",
@@ -149,7 +152,9 @@ async function readJsonFiles<T>(folder: string): Promise<Array<T & { file: strin
 // The scripted Brain (CONFORMANCE.md, runner contract 1): the replies in order, repeating the
 // last when exhausted, so a single non-terminal reply exercises the turn cap. What it was handed
 // is kept, so what reached the Brain is observed at the Brain rather than inferred.
-function createScriptedGenerator(replies: readonly string[]): ScriptedGenerator {
+// With generatorFaultsWhenExhausted, every call after the scripted replies fails as a provider that
+// went away mid-run does (SPEC.md 4.10, v1.22): a 503 from the model service.
+function createScriptedGenerator(replies: readonly string[], faultsWhenExhausted = false): ScriptedGenerator {
   const inputs: string[] = [];
   let index = 0;
 
@@ -158,6 +163,11 @@ function createScriptedGenerator(replies: readonly string[]): ScriptedGenerator 
     inputs,
     generate: async (systemPrompt: string, userPrompt: string) => {
       inputs.push(`${systemPrompt}\n${userPrompt}`);
+
+      if (faultsWhenExhausted && index >= replies.length) {
+        throw new HttpResponseException(503, "scripted provider failure");
+      }
+
       const reply = replies[Math.min(index, replies.length - 1)] ?? "";
       index += 1;
 
@@ -379,7 +389,7 @@ async function runVector(vector: Vector): Promise<VectorResult> {
   }
 
   const tools = Object.entries(vector.tools ?? {}).map(([name, output]) => createStubTool(name, output, vector));
-  const generator = createScriptedGenerator(vector.generatorReplies);
+  const generator = createScriptedGenerator(vector.generatorReplies, vector.generatorFaultsWhenExhausted === true);
 
   // Runner contract 3: Skill returns any text; Memory, Knowledge and the remote servers stay not
   // configured unless the vector gives them; the Gate allows unless the vector scripts a verdict,
